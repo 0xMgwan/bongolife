@@ -80,7 +80,15 @@ const PG_SECRET = process.env.PAYGUARD_COLLECTION_SECRET?.trim();
 // PAYGUARD_PROXY_URL (http://user:pass@host:port) sends PayGuard calls via a static-IP proxy.
 const PG_PROXY = process.env.PAYGUARD_PROXY_URL?.trim();
 const pgDispatcher = PG_PROXY ? new ProxyAgent(PG_PROXY) : null;
-const pgHttp = (url, opts) => (pgDispatcher ? undiciFetch(url, { ...opts, dispatcher: pgDispatcher }) : fetch(url, opts));
+async function pgHttp(url, opts) {
+  try {
+    return await (pgDispatcher ? undiciFetch(url, { ...opts, dispatcher: pgDispatcher }) : fetch(url, opts));
+  } catch (e) {
+    // Says whether the proxy itself refused us (e.g. its monthly quota is used up) or PayGuard didn't answer.
+    console.warn('[payguard] network', pgDispatcher ? 'via proxy' : 'direct', new URL(url).pathname, e.message, e.cause?.message || e.cause?.code || '');
+    throw e;
+  }
+}
 /** Shared token in the callback URL (?token=…) — callbacks carry no signature of their own. */
 export const PAYGUARD_CALLBACK_TOKEN = process.env.PAYGUARD_CALLBACK_TOKEN;
 
