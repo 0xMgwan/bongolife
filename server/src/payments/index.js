@@ -199,7 +199,7 @@ export async function diagnosePayguard() {
       const body = await res.json().catch(() => ({}));
       return { ok: res.ok && !!body.data?.token, status: res.status, message: body.message || null };
     } catch (e) {
-      return { ok: false, status: 0, message: e.message };
+      return { ok: false, status: 0, message: [e.message, e.cause?.message || e.cause?.code].filter(Boolean).join(': ') };
     }
   };
   const out = {
@@ -215,7 +215,10 @@ export async function diagnosePayguard() {
   out.configured = await tryLogin(PG_BASE);
   const other = PG_BASE === LIVE ? SANDBOX : LIVE;
   if (!out.configured.ok) out.other = { env: other === LIVE ? 'live' : 'sandbox', ...(await tryLogin(other)) };
+  const unreachable = out.configured.status === 0 && (!out.other || out.other.status === 0);
   out.verdict = out.configured.ok ? `Keys work on ${out.env}. Payments are ready.`
+    : unreachable && PG_PROXY && !out.egressIp ? `Can't get out through the proxy at all (it never reached PayGuard): ${out.configured.message}. Check the Fixie dashboard: monthly request quota used up, plan/account suspended, or PAYGUARD_PROXY_URL changed.`
+    : unreachable ? `Couldn't reach PayGuard (network error, not a key problem): ${out.configured.message}.`
     : out.other?.ok ? `These keys are ${out.other.env} keys — set PAYGUARD_ENV=${out.other.env} in Railway.`
       : out.secret.length !== 64 ? `The secret is ${out.secret.length} characters; PayGuard secrets are 64. Re-copy it (or click "New secret" in the Wooble portal).`
         : 'PayGuard rejected the key/secret in both sandbox and live. Check they are the Collection product\'s keys, the secret wasn\'t regenerated, and (for live) that this server\'s IP is whitelisted.';
