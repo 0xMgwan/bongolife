@@ -6,6 +6,7 @@ import { applyNeeds } from './game.js';
 import { bumpStats } from './story.js';
 import { openCase, COURT } from './court.js';
 import { guardOf } from './guards.js';
+import { activePet } from './premium.js';
 
 const jailed = (u) => !!u?.jail && u.jail.phase !== 'free';
 export const isJailed = jailed;
@@ -85,8 +86,13 @@ export const rob = db.transaction((userId, target) => {
     emitTo(target.id, 'toast', { text: [`🕶️ Walinzi wako wamemzuia @${me.username} kukuibia!`, `🕶️ Your bodyguards stopped @${me.username} from robbing you!`] });
     return { caught: true, guarded: true };
   }
-  if (Math.random() > CRIME.robSuccess - heat || target.money < CRIME.robMin) {
+  const dog = activePet(target.id) === 'dog' && Math.random() < 0.5;
+  if (dog || Math.random() > CRIME.robSuccess - heat || target.money < CRIME.robMin) {
     arrest(userId, ['Jaribio la wizi', 'Attempted robbery'], CRIME.fine);
+    if (dog) {
+      emitTo(target.id, 'toast', { text: [`🐕 Mbwa wako amembwekea @${me.username} — amekamatwa akikimbia!`, `🐕 Your dog chased @${me.username} off — caught by the police!`] });
+      return { caught: true, dog: true };
+    }
     emitTo(target.id, 'toast', { text: [`🚓 @${me.username} alijaribu kukuibia — polisi wamemkamata!`, `🚓 @${me.username} tried to rob you — the police caught them!`] });
     return { caught: true };
   }

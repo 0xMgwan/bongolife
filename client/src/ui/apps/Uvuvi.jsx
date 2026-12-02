@@ -174,7 +174,7 @@ export function Uvuvi({ back, close }) {
               </div>
             )}
 
-            <div className="label">🧊 {L(`Kibox · samaki ${d.box.length}/${FISHING.boxMax}`, `Cool box · ${d.box.length}/${FISHING.boxMax} fish`)}</div>
+            <div className="label">🧊 {L(`Kibox · samaki ${d.box.length}/${d.boxMax || FISHING.boxMax}${d.rod ? " · 🎣 dhahabu" : ""}`, `Cool box · ${d.box.length}/${d.boxMax || FISHING.boxMax} fish${d.rod ? " · 🎣 golden rod" : ""}`)}</div>
             {d.box.length === 0 && <div className="box small muted">{L('Bado hujavua kitu.', 'Nothing caught yet.')}</div>}
             {d.box.length > 0 && (
               <div className="box" style={{ padding: '4px 12px' }}>

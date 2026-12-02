@@ -92,36 +92,42 @@ async function pgHttp(url, opts) {
 /** Shared token in the callback URL (?token=…) — callbacks carry no signature of their own. */
 export const PAYGUARD_CALLBACK_TOKEN = process.env.PAYGUARD_CALLBACK_TOKEN;
 
-// Access tokens last 15 min: cache one and renew a minute early.
-let pgToken = null;
-async function pgAuth(force = false) {
-  if (!force && pgToken && pgToken.until > Date.now()) return pgToken.value;
+// Card payments are a separate Card product in the Wooble portal, with its own key and secret.
+const PG_CARD_KEY = process.env.PAYGUARD_CARD_KEY?.trim();
+const PG_CARD_SECRET = process.env.PAYGUARD_CARD_SECRET?.trim();
+const CREDS = { mno: { key: PG_KEY, secret: PG_SECRET }, card: { key: PG_CARD_KEY, secret: PG_CARD_SECRET } };
+// Access tokens last 15 min: cache one per product and renew a minute early.
+const pgTokens = {};
+async function pgAuth(product = 'mno') {
+  const cached = pgTokens[product];
+  if (cached && cached.until > Date.now()) return cached.value;
   const res = await pgHttp(PG_BASE + '/api/client/auth/generate-token', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ apiKey: PG_KEY, apiSecret: PG_SECRET }),
+    body: JSON.stringify({ apiKey: CREDS[product].key, apiSecret: CREDS[product].secret }),
     signal: AbortSignal.timeout(30_000),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok || !body.data?.token) {
-    console.warn('[payguard] token failed', res.status, body.message || '');
+    console.warn('[payguard] token failed', product, res.status, body.message || '');
     const err = new Error(`PayGuard auth ${res.status}`);
     err.status = 502;
     throw err;
   }
-  pgToken = { value: body.data.token, until: Date.now() + Math.max(60, (body.data.expires_in || 900) - 60) * 1000 };
-  return pgToken.value;
+  pgTokens[product] = { value: body.data.token, until: Date.now() + Math.max(60, (body.data.expires_in || 900) - 60) * 1000 };
+  return pgTokens[product].value;
 }
 async function pgFetch(path, init = {}, retried = false) {
+  const product = path.startsWith('/api/client/card/') ? 'card' : 'mno';
   const res = await pgHttp(PG_BASE + path, {
     ...init,
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${await pgAuth()}`, ...(init.headers || {}) },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${await pgAuth(product)}`, ...(init.headers || {}) },
     signal: AbortSignal.timeout(30_000),
   });
   const body = await res.json().catch(() => ({}));
   // Expired / rotated token: get a fresh one and retry once.
   if (res.status === 401 && !retried) {
-    pgToken = null;
+    delete pgTokens[product];
     return pgFetch(path, init, true);
   }
   return { status: res.status, body };
@@ -183,6 +189,61 @@ const payguard = {
   },
 };
 
+// Visa / Mastercard through Wooble's hosted card page (3-D Secure). We create the payment, send the
+// player's browser to paymentUrl, and only credit on an Inquiry SUCCESS/SETTLED (callbacks are hints).
+const CARD_PAID = new Set(['SUCCESS', 'SETTLED']);
+const CARD_FAILED = new Set(['FAILED', 'EXPIRED', 'REFUNDED', 'REVERSED']);
+const PUBLIC_URL = (process.env.CANONICAL_URL || 'https://play.bongolife.app').replace(/\/$/, '');
+const pgcard = {
+  id: 'pgcard',
+  label: PG_LIVE ? 'Card' : 'Card (sandbox)',
+  livemode: PG_LIVE,
+  methods: ['card'],
+  async create({ amountTzs, user, card, returnTo }) {
+    const c = card || {};
+    const ref = `BC${user.id}-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`.toUpperCase();
+    const back = `${PUBLIC_URL}/?pay=${encodeURIComponent(returnTo || 'shop')}&ref=${encodeURIComponent(ref)}`;
+    const { status, body } = await pgFetch('/api/client/card/checkout', {
+      method: 'POST',
+      body: JSON.stringify({
+        transactionId: ref, amount: amountTzs, currency: 'TZS',
+        customer: {
+          firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone,
+          address: c.address, city: c.city, state: c.state || c.city, postcode: c.postcode || '00000', country: c.country || 'TZ',
+        },
+        redirectUrl: `${back}&r=ok`, cancelUrl: `${back}&r=cancel`,
+      }),
+    });
+    if (status !== 200 || body.success === false || !body.data?.paymentUrl) {
+      console.warn('[payguard] card checkout rejected', status, body.message || '', ref);
+      throw Object.assign(new Error(body.message || `PayGuard card ${status}`), {
+        status: status >= 500 ? 502 : 400, code: body.code,
+        userMessage: /customer|email|address|name|phone/i.test(body.message || '')
+          ? [`Taarifa za kadi hazijakamilika: ${body.message}`, `Card holder details incomplete: ${body.message}`] : null,
+      });
+    }
+    console.log('[payguard] card checkout', ref, amountTzs, body.data.reference || '');
+    return { ref, status: 'pending', payUrl: body.data.paymentUrl, instructions: { note: 'Lipa kwenye ukurasa salama wa kadi. / Pay on the secure card page.' } };
+  },
+  async check(ref, { createdAt = 0, force = false } = {}) {
+    const age = Date.now() - createdAt;
+    const gap = age > 30 * 60_000 ? 5 * 60_000 : 30_000;
+    if (!force && Date.now() - (lastLook.get(ref) || 0) < gap) return 'pending';
+    lastLook.set(ref, Date.now());
+    const { status, body } = await pgFetch(`/api/client/card/inquire/${encodeURIComponent(ref)}`);
+    if (status === 200 && body.data) {
+      const st = String(body.data.status || '').toUpperCase();
+      console.log('[payguard] card inquiry', ref, st);
+      if (CARD_PAID.has(st)) { lastLook.delete(ref); return 'paid'; }
+      if (CARD_FAILED.has(st)) { lastLook.delete(ref); return 'failed'; }
+      return 'pending';
+    }
+    if (/does not exist/i.test(body.message || '') && age > 60 * 60_000) return 'failed';
+    if (status !== 200) console.warn('[payguard] card inquiry', status, body.message || body.code || '', ref);
+    return 'pending';
+  },
+};
+
 /**
  * Admin check: can these keys log in, and in which environment? Tries the configured base URL
  * and the other one, so keys made for the wrong environment show up plainly. Never returns the secret.
@@ -190,11 +251,11 @@ const payguard = {
 export async function diagnosePayguard() {
   const SANDBOX = 'http://102.223.19.6:8010';
   const LIVE = 'https://secure.payguard.tz';
-  const tryLogin = async (base) => {
+  const tryLogin = async (base, product = 'mno') => {
     try {
       const res = await pgHttp(base + '/api/client/auth/generate-token', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ apiKey: PG_KEY, apiSecret: PG_SECRET }), signal: AbortSignal.timeout(20_000),
+        body: JSON.stringify({ apiKey: CREDS[product].key, apiSecret: CREDS[product].secret }), signal: AbortSignal.timeout(20_000),
       });
       const body = await res.json().catch(() => ({}));
       return { ok: res.ok && !!body.data?.token, status: res.status, message: body.message || null };
@@ -213,6 +274,7 @@ export async function diagnosePayguard() {
     .then((r) => r.json()).then((j) => j.ip).catch(() => null);
   if (!PG_KEY || !PG_SECRET) return { ...out, verdict: 'PAYGUARD_COLLECTION_KEY / PAYGUARD_COLLECTION_SECRET are not set on the server.' };
   out.configured = await tryLogin(PG_BASE);
+  out.card = PG_CARD_KEY && PG_CARD_SECRET ? await tryLogin(PG_BASE, 'card') : { ok: false, status: 0, message: 'PAYGUARD_CARD_KEY / PAYGUARD_CARD_SECRET not set' };
   const other = PG_BASE === LIVE ? SANDBOX : LIVE;
   if (!out.configured.ok) out.other = { env: other === LIVE ? 'live' : 'sandbox', ...(await tryLogin(other)) };
   const unreachable = out.configured.status === 0 && (!out.other || out.other.status === 0);
@@ -239,11 +301,21 @@ const demo = {
   },
 };
 
+// Demo card: "pays" on a local page after a few seconds.
+const demoCard = {
+  id: 'democard', label: 'Card (demo)', livemode: false, methods: ['card'],
+  async create({ returnTo }) {
+    const ref = `demo_${Date.now().toString(36)}`;
+    return { ref, status: 'pending', payUrl: `/?pay=${encodeURIComponent(returnTo || 'shop')}&ref=${ref}&r=ok`, instructions: { note: 'Demo card' } };
+  },
+  check: (ref) => demo.check(ref),
+};
 const demoAllowed = process.env.ALLOW_DEMO_TOPUP ? process.env.ALLOW_DEMO_TOPUP === 'true' : process.env.NODE_ENV !== 'production';
 
 // New payments go through PayGuard when its keys are set; nTZS is retired.
 export const provider = PG_KEY && PG_SECRET ? payguard : demoAllowed ? demo : null;
-export const providers = { payguard, ntzs, demo };
+export const cardProvider = PG_CARD_KEY && PG_CARD_SECRET ? pgcard : demoAllowed ? demoCard : null;
+export const providers = { payguard, pgcard, ntzs, demo, democard: demoCard };
 export const TOPUP_RATE = Number(process.env.TOPUP_RATE) || 100;
 
 /** Verify an nTZS webhook: HMAC-SHA256 over `${timestamp}.${rawBody}`, hex. */

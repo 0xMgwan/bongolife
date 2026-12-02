@@ -2,7 +2,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import { sendMail, mailStatus, welcomeEmail, updateEmail, startCampaign } from '../mail.js';
 import { notifyEveryone } from '../push.js';
-import { PLOTS, PLACES, SPAWNS, plotById, placeById, buildingById, vehicleById, NEEDS, electionPeriod } from '../../../shared/world.js';
+import { PLOTS, PLACES, SPAWNS, plotById, placeById, buildingById, vehicleById, NEEDS, electionPeriod, perkById } from '../../../shared/world.js';
 import { db, getUser, addMoney, saveFields, GameError, now, audit, getSettings, setSettings, freshNeeds } from '../db.js';
 import { hashPassword } from '../auth.js';
 import * as game from '../game.js';
@@ -72,8 +72,8 @@ admin.get('/overview', (_req, res) => {
     revenue7dTzs: one("SELECT COALESCE(SUM(amount_tzs),0) s FROM topups WHERE status = 'paid' AND credited_at > ?", t - 7 * DAY).s,
     payingUsers: one("SELECT COUNT(DISTINCT user_id) n FROM topups WHERE status = 'paid'").n,
     pendingTopups: one("SELECT COUNT(*) n FROM topups WHERE status = 'pending'").n,
-    subscribers: one('SELECT COUNT(*) n FROM users WHERE paid_until > ? AND is_admin = 0', t).n,
-    subRevenue30dTzs: one("SELECT COALESCE(SUM(amount_tzs),0) s FROM topups WHERE status = 'paid' AND purpose = 'sub' AND credited_at > ?", since30).s,
+    petsSold: one('SELECT COUNT(*) n FROM pets').n,
+    petRevenue30dTzs: one("SELECT COALESCE(SUM(amount_tzs),0) s FROM topups WHERE status = 'paid' AND purpose = 'pet' AND credited_at > ?", since30).s,
     perkRevenue30dTzs: one("SELECT COALESCE(SUM(amount_tzs),0) s FROM topups WHERE status = 'paid' AND purpose = 'perk' AND credited_at > ?", since30).s,
     liveAds: liveAds().length,
     reportedAds: one("SELECT COUNT(*) n FROM ads WHERE reports > 0 AND status = 'live'").n,
@@ -128,7 +128,7 @@ admin.get('/users/:id', (req, res) => {
   const u = userOr404(req.params.id);
   const id = u.id;
   res.json({
-    user: { ...u, sub: premium.subOf(id), perks: premium.perksOf(id), online: online.has(id), position: online.get(id) ? [online.get(id).x, online.get(id).z] : [u.x, u.z] },
+    user: { ...u, perks: premium.perksOf(id), pets: premium.petsOf(id), online: online.has(id), position: online.get(id) ? [online.get(id).x, online.get(id).z] : [u.x, u.z] },
     netWorth: game.netWorth(id),
     pendingIncome: game.pendingIncome(id),
     vehicles: db.prepare('SELECT * FROM vehicles WHERE user_id = ?').all(id),
@@ -145,14 +145,14 @@ admin.get('/users/:id', (req, res) => {
   });
 });
 
-admin.post('/users/:id/subscription', (req, res) => {
+admin.post('/users/:id/perk', (req, res) => {
   const u = userOr404(req.params.id);
-  const days = Math.floor(Number(req.body.days));
-  if (!(days >= 1 && days <= 365)) throw new GameError('Days must be 1–365');
-  const text = premium.extendSub(u.id, days, 'gift');
+  const id = String(req.body.perk || '');
+  if (!perkById[id]) throw new GameError('Unknown perk');
+  const text = premium.grantPerk(u.id, id);
   emitTo(u.id, 'toast', { text, refresh: true });
-  audit(req.user.id, 'user.subscription', 'user', u.id, { days });
-  res.json({ ok: true, sub: premium.subOf(u.id) });
+  audit(req.user.id, 'user.perk', 'user', u.id, { perk: id });
+  res.json({ ok: true, perks: premium.perksOf(u.id) });
 });
 
 admin.post('/users/:id/ban', (req, res) => {
@@ -526,7 +526,7 @@ admin.post('/users/:id/reset-code', (req, res) => {
 admin.put('/settings', (req, res) => {
   const before = getSettings();
   const patch = {};
-  for (const k of ['maintenance', 'signupsEnabled', 'topupsEnabled', 'subscriptionsEnabled', 'chatEnabled', 'adsEnabled']) if (k in req.body) patch[k] = !!req.body[k];
+  for (const k of ['maintenance', 'signupsEnabled', 'topupsEnabled', 'chatEnabled', 'adsEnabled']) if (k in req.body) patch[k] = !!req.body[k];
   for (const k of ['announcement', 'announcementEn', 'eventOverride', 'eventOverrideEn']) if (k in req.body) patch[k] = str(req.body[k], 160);
   if (Array.isArray(req.body.watchLinks)) patch.watchLinks = req.body.watchLinks.slice(0, 20).map((l) => ({ title: str(l.title, 80), url: str(l.url, 400), competition: str(l.competition, 40), live: !!l.live })).filter((l) => /^https:\/\//.test(l.url));
   if (req.body.radioDefault) {

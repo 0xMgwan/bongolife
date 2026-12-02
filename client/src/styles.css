@@ -2191,3 +2191,30 @@ body.cam-flash::after { content: ''; position: fixed; inset: 0; background: #fff
 .hb-top { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; color: var(--mute); }
 .rain-tint { position: absolute; inset: 0; pointer-events: none; z-index: 1; background: linear-gradient(180deg, rgba(55, 70, 90, 0.28), rgba(70, 85, 105, 0.12) 60%, rgba(40, 55, 75, 0.2)); transition: opacity 2s; }
 .rain-tint.storm { background: linear-gradient(180deg, rgba(30, 40, 60, 0.4), rgba(50, 60, 80, 0.2) 60%, rgba(25, 35, 55, 0.3)); }
+
+/* ---- Shop, card payments, rewards ---- */
+.shop-hero { background: linear-gradient(135deg, #fef3c7, #fbcfe8); border: 2px solid var(--ink, #1a1a1a); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.shop-hero b { font-size: 15px; }
+.perk-badge { display: inline-block; margin-left: 6px; font-size: 10px; font-weight: 800; letter-spacing: .03em; background: #fde047; border: 1.5px solid #1a1a1a; border-radius: 999px; padding: 1px 7px; vertical-align: middle; }
+.pay-methods { margin-bottom: 8px; }
+.gift-switch { margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px; }
+.card-form { display: flex; flex-direction: column; gap: 6px; }
+.card-form .row .field { min-width: 0; flex: 1; }
+.card-brands { font-size: 12px; font-weight: 800; letter-spacing: .08em; color: #1e3a8a; margin: 0 2px 6px; }
+.daily { background: #fffbeb; border: 2px solid #1a1a1a; border-radius: 16px; padding: 10px; }
+.daily-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.daily-day { background: #fff; border: 1.5px solid #d6d3d1; border-radius: 10px; padding: 5px 2px; display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11px; min-width: 0; }
+.daily-day small { font-size: 9.5px; color: #78716c; white-space: nowrap; }
+.daily-day span { font-size: 17px; }
+.daily-day b { font-size: 11px; }
+.daily-day.got { background: #dcfce7; border-color: #16a34a; }
+.daily-day.today { border: 2px solid #1a1a1a; background: #fde047; animation: pulse 1.2s infinite; }
+.daily-day.big span { font-size: 20px; }
+.achv-list { display: flex; flex-direction: column; gap: 6px; }
+.achv { display: flex; align-items: center; gap: 10px; background: #fff; border: 1.5px solid #e7e5e4; border-radius: 12px; padding: 8px 10px; }
+.achv.ready { border: 2px solid #16a34a; background: #f0fdf4; }
+.achv.done { opacity: .6; }
+.achv-em { font-size: 24px; }
+.achv b { display: block; font-size: 13.5px; }
+.achv-bar { height: 6px; background: #e7e5e4; border-radius: 99px; overflow: hidden; margin: 4px 0 2px; }
+.achv-bar > div { height: 100%; background: linear-gradient(90deg, #22c55e, #16a34a); }

@@ -311,7 +311,6 @@ export const DEFAULT_SETTINGS = {
   maintenance: false,
   signupsEnabled: true,
   topupsEnabled: true,
-  subscriptionsEnabled: true,
   chatEnabled: true,
   adsEnabled: true,
   announcement: '',

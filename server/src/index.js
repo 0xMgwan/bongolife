@@ -12,7 +12,7 @@ import { registerInteractions } from './interact.js';
 import { api, settleTopup, applyTopupStatus } from './routes/api.js';
 import { verifyNtzsWebhook, PAYGUARD_CALLBACK_TOKEN } from './payments/index.js';
 import { online, setIO, publicPlayer, broadcast, emitTo, kick } from './presence.js';
-import { isLocked } from './premium.js';
+import { activePet } from './premium.js';
 import { startWeather } from './weather.js';
 import { decayNeeds, vehicleSummary, neglectHealth, worldState, mayorRef, netWorth, homeOf } from './game.js';
 import { settleElection, currentMayor, allMayors, isMayor } from './election.js';
@@ -90,7 +90,7 @@ app.post('/api/webhooks/payguard', express.json({ limit: '20kb' }), (req, res) =
   res.json({ received: true }); // answer fast; the work happens after
   const ref = String(req.body?.transactionId || req.body?.reference || '').slice(0, 64);
   console.log('[payguard] callback', ref, req.body?.status ?? 'null', req.body?.providerReceiptId || '');
-  const t = ref && db.prepare("SELECT * FROM topups WHERE provider = 'payguard' AND provider_ref = ?").get(ref);
+  const t = ref && db.prepare("SELECT * FROM topups WHERE provider IN ('payguard', 'pgcard') AND provider_ref = ?").get(ref);
   if (!t) return void (ref && console.warn('[payguard] callback for unknown payment', ref));
   settleTopup(t, { force: true }).catch((e) => console.warn('[payguard] settle failed', ref, e.message));
 });
@@ -122,7 +122,6 @@ io.use((socket, next) => {
   if (!user) return next(new Error('unauthorized'));
   if (!user.onboarded) return next(new Error('not_onboarded'));
   if (getSettings().maintenance && !user.isAdmin) return next(new Error('maintenance'));
-  if (isLocked(user.id)) return next(new Error('subscription'));
   socket.data.userId = user.id;
   next();
 });
@@ -140,7 +139,7 @@ io.on('connection', (socket) => {
     p = {
       sockets: new Set(), x: user.x, z: user.z, ry: 0, m: 0, name: user.name, username: user.username, appearance: user.appearance,
       vehicle: vehicleSummary(user.activeVehicle), busy: user.busy && user.busy.endsAt > now() ? { kind: user.busy.kind, id: user.busy.id, placeId: user.busy.placeId, emoji: user.busy.emoji, endsAt: user.busy.endsAt } : null,
-      inside: null, guards: guardOf(uid)?.men || 0, fam: famLite(outingOf(uid)),
+      inside: null, guards: guardOf(uid)?.men || 0, fam: famLite(outingOf(uid)), pet: activePet(uid),
       lastChat: 0, chatCount: 0,
     };
     online.set(uid, p);
@@ -415,10 +414,6 @@ setTimeout(() => import('./live.js').then((m) => m.warmVoice()).catch(() => {}),
 // Real weather in every city, pushed when it changes.
 startWeather((w) => broadcast('weather', w));
 
-// Subscription ran out mid-session: send the player to the pay screen.
-setInterval(() => {
-  for (const [uid] of online) if (isLocked(uid)) kick(uid, 'subscription');
-}, 60_000);
 
 // Needs decay for online players + position flush.
 setInterval(() => {

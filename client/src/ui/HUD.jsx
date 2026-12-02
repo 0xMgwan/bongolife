@@ -38,6 +38,7 @@ import { InvitePicker, BlockInviteModal } from './InvitePicker.jsx';
 import { NewsTicker } from './apps/Habari.jsx';
 import { ditchCar } from '../street.js';
 import { FishingGame } from './apps/Uvuvi.jsx';
+import { CardReturn } from './Premium.jsx';
 import { rainOf, isStorm } from '../three/Weather.jsx';
 
 /** A grey wash over the street while it rains where you are (not indoors). */
@@ -951,11 +952,9 @@ export function HUD() {
       {scene && scene.placeId && !['flight', 'heli', 'road', 'ferry', 'safari'].includes(scene.key) && <VoiceBar room={useStore.getState().insideHost && (scene.placeId === 'yacht' || scene.placeId === 'jet' || scene.placeId === 'block') ? `${scene.placeId}~${useStore.getState().insideHost}` : scene.placeId} />}
       {!shop && !riding && !clean && (
         <SidePop items={[
-          ...(me.sub?.enabled && !me.sub.exempt && me.sub.daysLeft <= me.sub.remindDays ? [{
-            key: 'sub', tone: 'amber', onClick: () => useStore.getState().openPhone('pesa', 'perks'),
-            text: me.sub.trial
-              ? L(`🎟️ Mwezi wako wa bure unaisha baada ya siku ${me.sub.daysLeft}. Gusa kulipia TZS 5,000.`, `🎟️ Your free month ends in ${me.sub.daysLeft} day${me.sub.daysLeft === 1 ? '' : 's'}. Tap to pay TZS 5,000.`)
-              : L(`🎟️ Uanachama unaisha baada ya siku ${me.sub.daysLeft}. Gusa kuongeza.`, `🎟️ Membership ends in ${me.sub.daysLeft} day${me.sub.daysLeft === 1 ? '' : 's'}. Tap to renew.`),
+          ...(me.dailyReady ? [{
+            key: 'daily', tone: 'green', onClick: () => useStore.getState().openPhone('zawadi'),
+            text: L('🎁 Zawadi yako ya leo iko tayari — gusa kuchukua!', "🎁 Today's reward is ready — tap to claim!"),
           }] : []),
           ...(world?.event && town && !scene ? [{ key: 'event', tone: 'green', text: loc(world.event, 'text') }] : []),
           ...(announcement ? [{ key: 'announce', tone: 'amber', text: `📣 ${loc(announcement, 'text')}` }] : []),
@@ -971,6 +970,7 @@ export function HUD() {
       )}
       <Busy me={me} />
       <FishingGame />
+      <CardReturn />
       <RainTint scene={scene} />
       {scene && scene.key === 'flight' && <FlightBar me={me} />}
       {!shop && !riding && <Dock me={me} scene={scene} />}

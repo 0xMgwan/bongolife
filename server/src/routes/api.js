@@ -20,7 +20,7 @@ import * as casino from '../casino.js';
 import * as game from '../game.js';
 import * as yard from '../yard.js';
 import { online, onlineCount, broadcast, emitTo } from '../presence.js';
-import { provider, providers, TOPUP_RATE } from '../payments/index.js';
+import { provider, cardProvider, providers, TOPUP_RATE } from '../payments/index.js';
 import * as story from '../story.js';
 import * as invest from '../invest.js';
 import * as company from '../company.js';
@@ -43,6 +43,7 @@ import * as stocks from '../stocks.js';
 import * as street from '../street.js';
 import * as news from '../news.js';
 import * as premium from '../premium.js';
+import * as rewards from '../rewards.js';
 import * as fishing from '../fishing.js';
 import * as harambee from '../harambee.js';
 import * as guards from '../guards.js';
@@ -270,15 +271,21 @@ api.use((req, _res, next) => {
 
 api.use('/admin', requireAdmin, admin);
 
-// Subscription: once a player's paid (or free) time runs out, only their account and the
-// pay-to-continue routes stay open until they pay.
-const OPEN_WHEN_LOCKED = /^\/(me|premium(\/.*)?|wallet\/topup\/\d+)$/;
-api.use((req, _res, next) => {
-  if (!OPEN_WHEN_LOCKED.test(req.path) && premium.isLocked(req.user.id))
-    return next(new GameError(['Muda wako wa Bongo Life umeisha. Lipia TZS 5,000 kuendelea kucheza.', 'Your Bongo Life time is up. Pay TZS 5,000 to keep playing.'], 402, 'subscription'));
-  next();
-});
+// Shop: perks, bundles and pets for real money (mobile money or card), for you or as a gift.
 api.get('/premium', (req, res) => res.json(premium.view(req.user.id)));
+api.post('/pets/active', (req, res) => {
+  premium.setActivePet(req.user.id, req.body.pet ? str(req.body.pet, 12) : null);
+  res.json({ ...premium.view(req.user.id), me: game.playerState(req.user.id) });
+});
+api.post('/pets/name', (req, res) => {
+  premium.renamePet(req.user.id, str(req.body.pet, 12), str(req.body.name, 16));
+  res.json({ ...premium.view(req.user.id), me: game.playerState(req.user.id) });
+});
+
+// Free rewards: daily login streak and achievements.
+api.get('/rewards', (req, res) => res.json(rewards.view(req.user.id)));
+api.post('/rewards/daily', rateLimit('daily', 10, 60_000), (req, res) => res.json({ got: rewards.claimDaily(req.user.id), ...rewards.view(req.user.id), me: game.playerState(req.user.id) }));
+api.post('/rewards/achievement/:id', rateLimit('achv', 40, 60_000), (req, res) => res.json({ got: rewards.claimAchievement(req.user.id, str(req.params.id, 20)), ...rewards.view(req.user.id), me: game.playerState(req.user.id) }));
 
 // Harambee (community projects)
 api.get('/harambee', (req, res) => res.json(harambee.view(req.user.id)));
@@ -290,14 +297,22 @@ api.post('/fish/cast', rateLimit('fish-cast', 40, 5 * 60_000), (req, res) => res
 api.post('/fish/reel', (req, res) => res.json({ ...fishing.reel(req.user.id, req.body.won), ...fishing.view(req.user.id) }));
 api.post('/fish/sell', (req, res) => res.json({ ...fishing.sellAll(req.user.id), ...fishing.view(req.user.id), me: game.playerState(req.user.id) }));
 api.post('/fish/cook/:id', (req, res) => res.json({ ...fishing.cook(req.user.id, req.params.id), ...fishing.view(req.user.id), me: game.playerState(req.user.id) }));
-api.post('/premium/pay', rateLimit('premium-pay', 10, 10 * 60_000), wrap(async (req, res) => {
+/** Reads method + phone/card from a pay request; throws a friendly error if anything is missing. */
+function payInput(req) {
+  const method = req.body.method === 'card' ? 'card' : 'mobile';
+  if (method === 'card') return { method, phone: null, card: premium.cardDetails(req.body.card, getUser(req.user.id)) };
   const phone = normalizePhone(req.body.phone);
   if (!phone) throw new GameError(['Namba ya simu si sahihi (mfano 0712 345 678).', 'Invalid phone number (e.g. 0712 345 678).']);
-  const kind = req.body.kind === 'sub' ? 'sub' : 'perk';
-  res.status(201).json(await premium.startPayment(req.user, { kind, months: req.body.months, perkId: req.body.perkId, phone }));
+  return { method, phone, card: null };
+}
+api.post('/premium/pay', rateLimit('premium-pay', 10, 10 * 60_000), wrap(async (req, res) => {
+  const kind = req.body.kind === 'pet' ? 'pet' : 'perk';
+  res.status(201).json(await premium.startPayment(req.user, {
+    kind, perkId: str(req.body.perkId, 20), petId: str(req.body.petId, 12), giftTo: req.body.giftTo ? str(req.body.giftTo, 30) : null, ...payInput(req),
+  }));
 }));
 api.get('/premium/pay/:id', wrap(async (req, res) => {
-  const t = db.prepare("SELECT * FROM topups WHERE id = ? AND user_id = ? AND purpose IN ('sub', 'perk')").get(req.params.id, req.user.id);
+  const t = db.prepare("SELECT * FROM topups WHERE id = ? AND user_id = ? AND purpose IN ('sub', 'perk', 'pet')").get(req.params.id, req.user.id);
   if (!t) throw new GameError(['Malipo hayapo', 'Payment not found'], 404);
   const status = await settleTopup(t);
   res.json({ id: t.id, status, ...premium.view(req.user.id), me: game.playerState(req.user.id) });
@@ -648,35 +663,25 @@ api.get('/wallet', (req, res) => {
     transactions: db.prepare('SELECT id, amount, balance_after, kind, memo, created_at FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 60').all(req.user.id),
     topups: db.prepare("SELECT id, provider, method, amount_tzs, coins, status, instructions, created_at FROM topups WHERE user_id = ? AND purpose = 'topup' ORDER BY id DESC LIMIT 10").all(req.user.id)
       .map((t) => ({ ...t, instructions: t.instructions ? JSON.parse(t.instructions) : null })),
-    topup: provider
-      ? { provider: provider.id, label: provider.label, livemode: provider.livemode, methods: provider.methods, rate: TOPUP_RATE, min: GAME.minTopupTzs, max: GAME.maxTopupTzs, presets: [1_000, 2_000, 5_000, 10_000, 20_000, 50_000] }
+    topup: provider || cardProvider
+      ? { provider: (provider || cardProvider).id, label: (provider || cardProvider).label, livemode: (provider || cardProvider).livemode, methods: provider ? provider.methods : [], mobile: !!provider, card: !!cardProvider, rate: TOPUP_RATE, min: GAME.minTopupTzs, max: GAME.maxTopupTzs, presets: [1_000, 2_000, 5_000, 10_000, 20_000, 50_000] }
       : null,
   });
 });
 
 api.post('/wallet/topup', rateLimit('topup', 10, 10 * 60_000), wrap(async (req, res) => {
   if (!getSettings().topupsEnabled) throw new GameError(['Kuongeza salio kumesimamishwa kwa muda.', 'Top-ups are temporarily paused.'], 503);
-  if (!provider) throw new GameError(['Malipo hayajawashwa kwenye server hii bado.', 'Payments are not enabled on this server yet.'], 503);
   const amountTzs = Math.floor(Number(req.body.amountTzs));
   if (!(amountTzs >= GAME.minTopupTzs && amountTzs <= GAME.maxTopupTzs))
     throw new GameError([`Kiasi kiwe kati ya TZS ${GAME.minTopupTzs.toLocaleString()} na ${GAME.maxTopupTzs.toLocaleString()}.`, `Amount must be between TZS ${GAME.minTopupTzs.toLocaleString()} and ${GAME.maxTopupTzs.toLocaleString()}.`]);
-  const method = provider.methods.includes(req.body.method) ? req.body.method : provider.methods[0];
-  const phone = normalizePhone(req.body.phone);
-  if (!phone) throw new GameError(['Namba ya simu si sahihi (mfano 0712 345 678).', 'Invalid phone number (e.g. 0712 345 678).']);
-  const pending = db.prepare("SELECT COUNT(*) n FROM topups WHERE user_id = ? AND status = 'pending' AND purpose = 'topup'").get(req.user.id).n;
-  if (pending >= 3) throw new GameError(['Una malipo 3 yanayosubiri. Yamalize kwanza.', 'You have 3 pending payments. Finish them first.']);
-  let created;
-  try {
-    created = await provider.create({ amountTzs, phone, method, user: req.user });
-  } catch (e) {
-    throw new GameError(e.userMessage || ['Imeshindikana kuanzisha malipo. Jaribu tena.', 'Could not start the payment. Please try again.'], e.status || 502, e.code);
-  }
+  const { method, phone, card } = payInput(req);
+  const { prov, created } = await premium.createPayment({ user: req.user, amountTzs, method, phone, card, returnTo: 'topup' });
   const coins = amountTzs * TOPUP_RATE;
   const info = db.prepare(
-    'INSERT INTO topups (user_id, provider, provider_ref, method, phone, amount_tzs, coins, status, instructions, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(req.user.id, provider.id, created.ref, method, phone, amountTzs, coins, 'pending', created.instructions ? JSON.stringify(created.instructions) : null, now());
-  if (!req.user.phone) saveFields(req.user.id, { phone });
-  res.status(201).json({ id: info.lastInsertRowid, status: 'pending', coins, instructions: created.instructions });
+    'INSERT INTO topups (user_id, provider, provider_ref, method, phone, amount_tzs, coins, status, instructions, created_at, pay_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  ).run(req.user.id, prov.id, created.ref, prov.methods[0], phone, amountTzs, coins, 'pending', created.instructions ? JSON.stringify(created.instructions) : null, now(), created.payUrl || null);
+  if (phone && !req.user.phone) saveFields(req.user.id, { phone });
+  res.status(201).json({ id: info.lastInsertRowid, status: 'pending', coins, instructions: created.instructions, payUrl: created.payUrl || null });
 }));
 
 // `expired` is our own 72h timeout, not the provider's verdict, so a deposit can still be paid
@@ -717,7 +722,7 @@ export function applyTopupStatus(t, status) {
     }
     return status;
   }
-  if (t.purpose === 'sub' || t.purpose === 'perk') {
+  if (t.purpose === 'sub' || t.purpose === 'perk' || t.purpose === 'pet') {
     const text = db.transaction(() => {
       const r = db.prepare(`UPDATE topups SET status = ?, credited_at = ? WHERE id = ? AND ${from}`).run(status, status === 'paid' ? now() : null, t.id);
       return r.changes && status === 'paid' ? premium.applyPurchase(t) : null;

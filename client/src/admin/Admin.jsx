@@ -187,7 +187,7 @@ function Overview() {
         <Kpi k="Online now" v={k.online} tone="#16a34a" />
         <Kpi k="DAU / WAU" v={`${k.dau} / ${k.wau}`} d={k.wau ? `${Math.round((k.dau / k.wau) * 100)}% stickiness` : ''} />
         <Kpi k="Revenue (all time)" v={tzs(k.revenueTzs)} d={`${tzs(k.revenue7dTzs)} last 7d`} tone="#16a34a" />
-        <Kpi k="Subscribers (paid now)" v={k.subscribers ?? 0} d={`${tzs(k.subRevenue30dTzs || 0)} subs · ${tzs(k.perkRevenue30dTzs || 0)} perks · 30d`} tone="#7c3aed" />
+        <Kpi k="Shop (30d)" v={tzs((k.perkRevenue30dTzs || 0) + (k.petRevenue30dTzs || 0))} d={`${tzs(k.perkRevenue30dTzs || 0)} perks · ${tzs(k.petRevenue30dTzs || 0)} pets · ${k.petsSold ?? 0} pets owned`} tone="#7c3aed" />
         <Kpi k="Paying players" v={k.payingUsers} d={`${k.conversion}% conversion · ARPPU ${tzs(k.arppu)}`} />
         <Kpi k="Pending top-ups" v={k.pendingTopups} tone={k.pendingTopups ? '#d97706' : undefined} />
         <Kpi k="Money supply" v={`TSh ${fmtShort(k.moneySupply)}`} d="in all wallets" />
@@ -464,7 +464,6 @@ function Settings() {
           {flag('maintenance', '🔧 Maintenance mode', 'Kicks every non-admin and blocks the game until turned off.', true)}
           {flag('signupsEnabled', 'Sign-ups', 'Allow new accounts.')}
           {flag('topupsEnabled', 'Wallet top-ups', 'Allow mobile money top-ups.')}
-          {flag('subscriptionsEnabled', 'Monthly subscription', 'Charge TZS 5,000/month after the free month (existing players from 1 Dec). Off = everyone plays free.')}
           {flag('chatEnabled', 'Public chat', 'Allow street chat messages.')}
           {flag('adsEnabled', 'New ads', 'Allow players to buy billboard ads.')}
           <h2 style={{ marginTop: 22 }}>💳 Payments (Wooble / PayGuard)</h2>
@@ -680,6 +679,7 @@ function PaymentsTest() {
           {r.key && <div>Key: {r.key.starts}…{r.key.ends} ({r.key.length} chars)</div>}
           {r.secret && <div>Secret: {r.secret.length} chars (expected {r.secret.expected})</div>}
           {r.configured && <div>Login on {r.env}: {r.configured.ok ? 'OK' : `${r.configured.status} ${r.configured.message || ''}`}</div>}
+          {r.card && <div>Card product login: {r.card.ok ? 'OK' : `${r.card.status || ''} ${r.card.message || ''}`}</div>}
           {r.other && <div>Login on {r.other.env}: {r.other.ok ? 'OK' : `${r.other.status} ${r.other.message || ''}`}</div>}
           {r.env && <div>Callback token: {r.callbackToken ? 'set' : 'not set'}</div>}
         </div>

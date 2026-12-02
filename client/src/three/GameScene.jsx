@@ -14,6 +14,7 @@ import { livePartyAt } from '../ui/events.js';
 import { MapPins } from './MapPins.jsx';
 import { StreetLayer } from './Street.jsx';
 import { GuardsLayer } from './Guards.jsx';
+import { PetsLayer } from './Pets.jsx';
 import { useStore } from '../store.js';
 import { Rain, weatherHere, gloomOf, isStorm } from './Weather.jsx';
 import { local, view } from '../net.js';
@@ -381,7 +382,7 @@ export default function GameScene({ mode = 'play', me, world, ads, onPlace, onPl
           <>
             <LocalPlayer me={me} frozen={!!sceneCfg || home} />
             {!sceneCfg && !home && <ParkedCar me={me} />}
-            {!sceneCfg && !home && mode === 'play' && <><StreetLayer /><GuardsLayer /></>}
+            {!sceneCfg && !home && mode === 'play' && <><StreetLayer /><GuardsLayer /><PetsLayer /></>}
             <AudioDriver me={me} scene={home ? 'home' : sceneCfg ? scene.key : null} placeId={!home && sceneCfg ? scene.placeId : null} party={!!party} />
             {sceneCfg && <ActivityScene scene={scene.key} placeId={scene.placeId} me={me} myBusy={scene.busy} />}
             <RemotePlayers onPlayer={onPlayer} />

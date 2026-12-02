@@ -5,7 +5,7 @@ import {
   furnitureById, STARTER_HOME, homeFits, HOME, HEALTH, nearestHospital, HARAMBEE, currentEvent, travelCost, isWater, TRAVEL, STARTER_CAR, WORK, perfMult, REFERRAL, TRIP_MODES, tripKey, cityAt, cityById,
   jobLocks, HIRING, HOUSE_UPGRADES, houseFeatureById, houseStats, luxuryById, LUXURY_RESALE, HOME_LEVELS, homeBounds, HOME_WALLS, HOME_FLOORS, HOME_STYLE_PRICE, homeFeatureById, HOME_ACT_CD, PRIVATE_BUILDINGS,
   ELECTION,
-} from '../../shared/world.js';
+  PET_NEEDS } from '../../shared/world.js';
 import * as hiring from './hiring.js';
 import { debtOf } from './loans.js';
 import * as health from './health.js';
@@ -27,6 +27,7 @@ import { portfolioValue } from './stocks.js';
 import { story as newsStory } from './news.js';
 import { guardOf } from './guards.js';
 import * as premium from './premium.js';
+import { dailyReady } from './rewards.js';
 import { current as weatherNow } from './weather.js';
 import { boostUntil as harambeeBoost } from './harambee.js';
 import * as familyMod from './family.js';
@@ -131,7 +132,9 @@ export function playerState(userId) {
     mood: moodOf(u.needs),
     fitness: gymMod.fitnessOf(userId),
     guards: guardOf(userId),
-    sub: premium.subOf(userId),
+    pet: premium.activePet(userId),
+    dailyReady: dailyReady(userId),
+    petName: premium.petName(userId),
     perks: premium.perksOf(userId),
     kids: familyMod.kidsBrief(userId),
     outing: familyMod.outingOf(userId),
@@ -200,9 +203,11 @@ export function applyNeeds(needs, effects, mult = 1) {
 
 export function decayNeeds(user) {
   const out = { ...user.needs };
+  const pet = premium.activePet(user.id);
   for (const n of NEEDS) {
     let d = n.decay;
     if (n.id === 'fun' && user.trait === 'mtoko') d *= 0.6;
+    d *= PET_NEEDS[pet]?.[n.id] ?? 1;
     out[n.id] = clamp((out[n.id] ?? 50) - d, 0, 100);
   }
   return out;
@@ -622,7 +627,7 @@ export const finishAction = db.transaction((userId, { early = false } = {}) => {
     let pay = shiftPay(job, { shifts, mood: moodOf(user.needs), trait: user.trait, fame: user.fame });
     pay = Math.round((pay * eventMult(place, 'job') * perfMult(busy.perf, busy.done) * frac * (premium.hasPerk(userId, 'doublepay') ? 2 : 1) * (harambeeBoost(cityAt(...place.pos)?.id) ? 1 + HARAMBEE.boostPay : 1)) / 100) * 100;
     addMoney(userId, pay, 'salary', `${jobTitle(job, shifts)} — ${place.name}`);
-    fields.jobXp = { ...user.jobXp, [busy.id]: shifts + (frac >= 1 ? 1 : 0) };
+    fields.jobXp = { ...user.jobXp, [busy.id]: shifts + (frac >= 1 ? (premium.hasPerk(userId, 'xp2') ? 2 : 1) : 0) };
     // Invite reward: the friend who brought you in gets paid on your first full shift.
     const ref = frac >= 1 && db.prepare('SELECT referred_by, referral_paid FROM users WHERE id = ?').get(userId);
     if (ref?.referred_by && !ref.referral_paid) {

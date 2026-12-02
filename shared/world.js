@@ -2803,20 +2803,67 @@ export const LOANS = {
 // Bongo Life costs TZS 5,000 a month (real mobile money). New players get their first month free;
 // everyone who joined before the launch plays free until 1 Dec 2026 (00:00 EAT), or a month after they
 // joined if that is later. Admins are never charged.
-export const SUBSCRIPTION = {
-  priceTzs: 5_000,
-  days: 30,
-  trialDays: 30,
-  startsAt: Date.UTC(2026, 10, 30, 21, 0), // 1 Dec 2026, 00:00 in Dar es Salaam
-  plans: [1, 3, 6], // months you can pay for at once
-  remindDays: 5,
-};
-// Perks are bought with mobile money in the wallet. `days: 0` is instant.
+// Bongo Life is free to play. Real money (mobile money or card) buys perks, bundles and pets.
+// PERKS: `days: 0` is instant. Never reorder: a payment row stores the perk's index.
 export const PERKS = [
   { id: 'refill', emoji: '⚡', priceTzs: 1_000, days: 0, name: ['Nguvu kamili', 'Full recharge'], blurb: ['Njaa, nguvu, raha, usafi na jamii — zote 100% papo hapo.', 'Hunger, energy, fun, hygiene and social — all to 100% instantly.'] },
   { id: 'doublepay', emoji: '💼', priceTzs: 3_000, days: 7, name: ['Mshahara mara mbili', 'Double pay'], blurb: ['Kila shifti inakulipa mara mbili kwa siku 7.', 'Every shift pays double for 7 days.'] },
   { id: 'guards', emoji: '💪🏾', priceTzs: 3_000, days: 7, name: ['Bodyguards wiki nzima', 'Bodyguards for a week'], blurb: ['Mabaunsa wawili wanakulinda siku 7 — wezi hawakugusi.', 'Two bodyguards protect you for 7 days — no one can rob you.'] },
-  { id: 'vip', emoji: '⭐', priceTzs: 5_000, days: 30, name: ['VIP mwezi mzima', 'VIP for a month'], blurb: ['Punguzo la 10% kila duka na nyota ⭐ ya VIP kwa siku 30.', '10% off in every shop and a ⭐ VIP star for 30 days.'] },
+  { id: 'vip', emoji: '⭐', priceTzs: 5_000, days: 30, name: ['VIP mwezi mzima', 'VIP for a month'], blurb: ['Punguzo la 10% kila duka, zawadi ya kila siku mara mbili na nyota ⭐ ya VIP kwa siku 30.', '10% off in every shop, double daily rewards and a ⭐ VIP star for 30 days.'] },
+  { id: 'xp2', emoji: '🎓', priceTzs: 2_000, days: 7, name: ['Panda cheo haraka', 'Fast promotions'], blurb: ['Kila shifti kamili inahesabika mara mbili kupanda cheo — siku 7.', 'Every full shift counts double towards promotion — 7 days.'] },
+  { id: 'medic', emoji: '🚑', priceTzs: 1_000, days: 0, name: ['Daktari binafsi', 'Private doctor'], blurb: ['Afya 100% na majeraha yanapona papo hapo — bila kwenda hospitali.', 'Health to 100% and injuries healed instantly — no hospital trip.'] },
+  { id: 'lawyer', emoji: '⚖️', priceTzs: 2_000, days: 0, jailOnly: true, name: ['Wakili wa kibabe', 'Top lawyer'], blurb: ['Unatoka mikononi mwa polisi papo hapo — bila faini, dhamana wala kesi.', 'Walk out of police custody now — no fine, no bail, no court.'] },
+  { id: 'rod', emoji: '🎣', priceTzs: 2_000, days: 30, name: ['Ndoano ya dhahabu', 'Golden rod'], blurb: ['Samaki wakubwa zaidi (+30%), wanaopambana kidogo, na kibox cha samaki 60 — siku 30.', 'Bigger fish (+30%) that fight less, and a 60-fish cool box — 30 days.'] },
+  { id: 'starter', emoji: '🎁', priceTzs: 3_000, days: 0, once: true, pack: { money: 600_000, now: ['refill'], add: { vip: 7, xp2: 7 } }, name: ['Kifurushi cha mwanzo', 'Starter pack'], blurb: ['TSh 600,000 + nguvu kamili + VIP siku 7 + panda cheo haraka siku 7. Mara moja tu kwa kila mchezaji.', 'TSh 600,000 + full recharge + 7 days VIP + 7 days fast promotions. Once per player.'] },
+  { id: 'hustler', emoji: '🔥', priceTzs: 7_000, days: 0, pack: { money: 1_500_000, now: ['refill'], add: { doublepay: 7, xp2: 7 } }, name: ['Kifurushi cha Mchakarikaji', 'Hustler pack'], blurb: ['TSh 1,500,000 + mshahara mara mbili siku 7 + panda cheo haraka siku 7 + nguvu kamili.', 'TSh 1,500,000 + 7 days double pay + 7 days fast promotions + full recharge.'] },
+  { id: 'boss', emoji: '👑', priceTzs: 15_000, days: 0, pack: { money: 4_000_000, now: ['refill'], add: { vip: 30, doublepay: 7, guards: 7, xp2: 7, rod: 30 } }, name: ['Kifurushi cha Bosi', 'Boss pack'], blurb: ['TSh 4,000,000 + VIP siku 30 + mshahara ×2, bodyguards na panda cheo haraka siku 7 + ndoano ya dhahabu + nguvu kamili.', 'TSh 4,000,000 + 30 days VIP + 7 days double pay, bodyguards and fast promotions + golden rod + full recharge.'] },
+];
+export const PERK_GROUPS = [
+  { id: 'packs', name: ['Vifurushi — thamani kubwa', 'Bundles — best value'], ids: ['starter', 'hustler', 'boss'] },
+  { id: 'boost', name: ['Nyongeza', 'Boosts'], ids: ['doublepay', 'xp2', 'vip', 'guards', 'rod'] },
+  { id: 'now', name: ['Papo hapo', 'Instant'], ids: ['refill', 'medic', 'lawyer'] },
+];
+/** Pets: bought once with real money, yours forever. They follow you around the city and help a little. */
+export const PETS = [
+  { id: 'dog', emoji: '🐕', priceTzs: 5_000, color: '#a16207', name: ['Mbwa', 'Dog'], blurb: ['Rafiki mwaminifu anayekufuata kila mahali. Wezi wanamwogopa: nafasi yao ya kukuibia inashuka nusu.', 'A loyal friend who follows you everywhere. Robbers fear him: half the chance they rob you.'], perk: ['Wezi −50%', 'Robbers −50%'] },
+  { id: 'cat', emoji: '🐈', priceTzs: 3_000, color: '#f97316', name: ['Paka', 'Cat'], blurb: ['Paka mtundu anayekupa raha. Furaha yako inashuka polepole kwa 25%.', 'A playful cat that keeps you happy. Your fun drains 25% slower.'], perk: ['Furaha +25%', 'Fun +25%'] },
+  { id: 'parrot', emoji: '🦜', priceTzs: 4_000, color: '#16a34a', name: ['Kasuku', 'Parrot'], blurb: ['Kasuku mzungumzaji anayeruka juu ya bega lako. Jamii yako inashuka polepole kwa 25%.', 'A chatty parrot that flies by your shoulder. Your social need drains 25% slower.'], perk: ['Jamii +25%', 'Social +25%'] },
+  { id: 'goat', emoji: '🐐', priceTzs: 4_000, color: '#e7e5e4', name: ['Mbuzi', 'Goat'], blurb: ['Mbuzi wa kijijini mwenye kiburi. Njaa yako inashuka polepole kwa 20% — anakula majani yako, si chakula chako.', 'A proud village goat. Your hunger drains 20% slower — he eats grass, not your food.'], perk: ['Njaa +20%', 'Hunger +20%'] },
+];
+export const petById = Object.fromEntries(PETS.map((p) => [p.id, p]));
+/** How much slower each need drains with a pet out. */
+export const PET_NEEDS = { cat: { fun: 0.75 }, parrot: { social: 0.75 }, goat: { hunger: 0.8 } };
+
+// Daily login rewards: come back each day for a bigger prize; miss a day and the streak starts over.
+// VIP doubles the money.
+export const DAILY = {
+  rewards: [
+    { money: 25_000 }, { money: 50_000 }, { money: 75_000, fame: 1 }, { money: 120_000 },
+    { money: 180_000, fame: 2 }, { money: 250_000 }, { money: 500_000, fame: 5, refill: true },
+  ],
+};
+// Achievements: milestones across the whole game. Each pays once when claimed.
+export const ACHIEVEMENTS = [
+  { id: 'shift1', emoji: '💼', stat: 'shifts', goal: 1, money: 20_000, name: ['Kibarua cha kwanza', 'First shift'] },
+  { id: 'shift50', emoji: '🧰', stat: 'shifts', goal: 50, money: 300_000, fame: 3, name: ['Mchapakazi', 'Hard worker'] },
+  { id: 'shift250', emoji: '🏭', stat: 'shifts', goal: 250, money: 1_500_000, fame: 10, name: ['Mzee wa kazi', 'Workhorse'] },
+  { id: 'worth1m', emoji: '💰', stat: 'worth', goal: 1_000_000, money: 50_000, name: ['Milionea', 'Millionaire'] },
+  { id: 'worth100m', emoji: '🏦', stat: 'worth', goal: 100_000_000, money: 1_000_000, fame: 5, name: ['Tajiri wa mtaa', 'Neighbourhood tycoon'] },
+  { id: 'worth1b', emoji: '💎', stat: 'worth', goal: 1_000_000_000, money: 5_000_000, fame: 20, name: ['Bilionea wa Bongo', 'Bongo billionaire'] },
+  { id: 'plot1', emoji: '🏠', stat: 'plots', goal: 1, money: 100_000, fame: 2, name: ['Mwenye kiwanja', 'Landowner'] },
+  { id: 'plot5', emoji: '🏘️', stat: 'plots', goal: 5, money: 1_000_000, fame: 8, name: ['Bwana nyumba', 'Landlord'] },
+  { id: 'fish1', emoji: '🐟', stat: 'fish', goal: 1, money: 20_000, name: ['Mvuvi chipukizi', 'First catch'] },
+  { id: 'fish100', emoji: '🦈', stat: 'fish', goal: 100, money: 500_000, fame: 5, name: ['Mvuvi hodari', 'Master angler'] },
+  { id: 'species', emoji: '📖', stat: 'species', goal: 11, money: 2_000_000, fame: 10, name: ['Daftari limejaa', 'Full collection'] },
+  { id: 'harambee', emoji: '🤝', stat: 'given', goal: 1_000_000, money: 200_000, fame: 5, name: ['Mzalendo', 'Patriot'] },
+  { id: 'fame50', emoji: '⭐', stat: 'fame', goal: 50, money: 300_000, name: ['Maarufu mtaani', 'Local celebrity'] },
+  { id: 'fame500', emoji: '🌟', stat: 'fame', goal: 500, money: 3_000_000, name: ['Supastaa', 'Superstar'] },
+  { id: 'married', emoji: '💍', stat: 'married', goal: 1, money: 500_000, fame: 5, name: ['Ndoa ya heshima', 'Happily married'] },
+  { id: 'kids', emoji: '👶', stat: 'kids', goal: 1, money: 300_000, fame: 3, name: ['Mzazi', 'Parent'] },
+  { id: 'streak7', emoji: '📅', stat: 'streak', goal: 7, money: 300_000, fame: 3, name: ['Wiki nzima', 'Seven days straight'] },
+  { id: 'streak30', emoji: '🗓️', stat: 'streak', goal: 30, money: 2_000_000, fame: 10, name: ['Mwezi mzima', 'Thirty days straight'] },
+  { id: 'pet', emoji: '🐾', stat: 'pets', goal: 1, money: 100_000, fame: 2, name: ['Rafiki wa wanyama', 'Pet lover'] },
+  { id: 'stocks', emoji: '📈', stat: 'stocks', goal: 10_000_000, money: 500_000, fame: 3, name: ['Mwekezaji', 'Investor'] },
 ];
 export const perkById = Object.fromEntries(PERKS.map((p) => [p.id, p]));
 

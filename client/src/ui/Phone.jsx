@@ -42,10 +42,14 @@ import { Matamasha } from './apps/Matamasha.jsx';
 import { Uvuvi } from './apps/Uvuvi.jsx';
 import { Harambee } from './apps/Harambee.jsx';
 import { Ulinzi } from './apps/Ulinzi.jsx';
+import { Duka } from './apps/Duka.jsx';
+import { Zawadi } from './apps/Zawadi.jsx';
 import { api } from '../api.js';
 
 // Built-in apps. `g` is the icon gradient.
 export const APPS = [
+  { id: 'zawadi', name: 'Zawadi', nameEn: 'Rewards', icon: '🎁', g: ['#fde047', '#db2777'], C: Zawadi },
+  { id: 'duka', name: 'Bongo Duka', nameEn: 'Shop', icon: '💎', g: ['#a5f3fc', '#7c3aed'], C: Duka },
   { id: 'ndoto', name: 'Ndoto', nameEn: 'Ambitions', icon: '🌟', g: ['#fbbf24', '#ea580c'], C: Ndoto },
   { id: 'habari', name: 'Habari', nameEn: 'News', icon: '🗞️', g: ['#f87171', '#7f1d1d'], C: Habari },
   { id: 'mtaani', name: 'Mtaani', nameEn: 'Street', icon: '🌃', g: ['#f59e0b', '#7f1d1d'], C: Mtaani },

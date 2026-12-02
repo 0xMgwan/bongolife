@@ -5,6 +5,10 @@ import { db, getUser, saveFields, addMoney, GameError, now } from './db.js';
 import { FISHING, FISH, fishById, placeById, cityAt } from '../../shared/world.js';
 import { positionOf, broadcast } from './presence.js';
 import * as news from './news.js';
+import { hasPerk } from './premium.js';
+
+// 🎣 Golden rod perk: bigger fish that fight less, and a bigger cool box.
+const boxMaxOf = (uid) => (hasPerk(uid, 'rod') ? 60 : FISHING.boxMax);
 
 db.exec(`CREATE TABLE IF NOT EXISTS catches (
   id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -48,6 +52,7 @@ export function view(uid) {
     caught: Object.fromEntries(q.kinds.all(uid).map((r) => [r.species, { n: r.n, best: r.best }])),
     records: Object.fromEntries(q.records.all().map((r) => [r.species, { kg: r.kg, username: r.username }])),
     nextCastIn: Math.max(0, (lastCast.get(uid) || 0) + FISHING.cooldownMs - now()),
+    boxMax: boxMaxOf(uid), rod: hasPerk(uid, 'rod'),
   };
 }
 
@@ -59,7 +64,7 @@ export function cast(uid) {
   const wait = (lastCast.get(uid) || 0) + FISHING.cooldownMs - now();
   if (wait > 0) throw new GameError([`Subiri sekunde ${Math.ceil(wait / 1000)} kabla ya kurusha tena.`, `Wait ${Math.ceil(wait / 1000)}s before casting again.`], 429);
   if ((u.needs.energy ?? 0) < FISHING.energy + 3) throw new GameError(['Umechoka sana kuvua. Pumzika kwanza. 😴', 'Too tired to fish. Rest first. 😴']);
-  if (q.boxN.get(uid).n >= FISHING.boxMax) throw new GameError(['Kibox chako kimejaa — uza au pika samaki kwanza.', 'Your cool box is full — sell or cook some fish first.']);
+  if (q.boxN.get(uid).n >= boxMaxOf(uid)) throw new GameError(['Kibox chako kimejaa — uza au pika samaki kwanza.', 'Your cool box is full — sell or cook some fish first.']);
   lastCast.set(uid, now());
   saveFields(uid, { needs: { ...u.needs, energy: Math.max(0, (u.needs.energy ?? 0) - FISHING.energy) } });
   // Roll the fish now; the client only learns its size once it's landed.
@@ -69,11 +74,13 @@ export function cast(uid) {
   const f = pool.find((x) => (r -= x.weight) < 0) || pool[0];
   // Weight skews small: most are average, a few are monsters.
   const t = Math.random() ** 2.2;
-  const kg = Math.round((f.kg[0] + (f.kg[1] - f.kg[0]) * t) * 10) / 10;
+  const rod = hasPerk(uid, 'rod');
+  const kg = Math.round((f.kg[0] + (f.kg[1] - f.kg[0]) * t) * (rod ? 1.3 : 1) * 10) / 10;
+  const pulls = rod ? Math.max(1, f.pulls - 1) : f.pulls;
   const biteMs = 1500 + Math.floor(Math.random() * 4500);
-  casts.set(uid, { species: f.id, kg, pulls: f.pulls, city, biteAt: now() + biteMs, until: now() + biteMs + FISHING.windowMs });
+  casts.set(uid, { species: f.id, kg, pulls, city, biteAt: now() + biteMs, until: now() + biteMs + FISHING.windowMs });
   // Bigger fish swim faster in the timing game.
-  return { biteMs, pulls: f.pulls, speed: 1 + Math.min(1.2, kg / (f.kg[1] || 1)) * 0.8 + (f.pulls - 1) * 0.25 };
+  return { biteMs, pulls, speed: 1 + Math.min(1.2, kg / (f.kg[1] || 1)) * 0.8 + (pulls - 1) * 0.25 };
 }
 
 export function reel(uid, won) {
