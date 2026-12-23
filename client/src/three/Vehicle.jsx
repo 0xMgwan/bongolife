@@ -9,58 +9,15 @@ const GLASS = mat('#9ec5e8');
 const LIGHT = mat('#fef9c3');
 const CHROME = mat('#cbd5e1');
 
-function Wheels({ pts, r = 0.32, w = 0.22 }) {
-  return pts.map(([x, z], i) => <mesh key={i} geometry={geo('cyl', r, r, w, 10)} material={TIRE} position={[x, r, z]} rotation={[0, 0, Math.PI / 2]} />);
-}
-
 /** Faces +z. Scale ~ real metres. */
 export function Vehicle({ kind, color = '#e5e7eb', body: bodyStyle, lux, model, lite }) {
   const body = mat(color);
   switch (kind) {
     case 'bike':
-      return (
-        <group>
-          <mesh geometry={geo('circle', 0.6, 12)} material={shadowMat} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} scale={[0.5, 1.4, 1]} />
-          <Wheels pts={[[0, 0.55], [0, -0.55]]} r={0.33} w={0.06} />
-          <mesh geometry={geo('box', 0.06, 0.06, 1.1)} material={body} position={[0, 0.55, 0]} />
-          <mesh geometry={geo('box', 0.5, 0.05, 0.05)} material={TIRE} position={[0, 0.95, 0.45]} />
-        </group>
-      );
     case 'moto':
-      return (
-        <group>
-          <mesh geometry={geo('circle', 0.7, 12)} material={shadowMat} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} scale={[0.6, 1.5, 1]} />
-          <Wheels pts={[[0, 0.65], [0, -0.65]]} r={0.33} w={0.12} />
-          <mesh geometry={geo('box', 0.3, 0.35, 1.1)} material={body} position={[0, 0.6, 0]} />
-          <mesh geometry={geo('box', 0.34, 0.12, 0.7)} material={TIRE} position={[0, 0.83, -0.2]} />
-          <mesh geometry={geo('box', 0.7, 0.05, 0.05)} material={CHROME} position={[0, 1.05, 0.55]} />
-          <mesh geometry={geo('box', 0.16, 0.12, 0.05)} material={LIGHT} position={[0, 0.85, 0.66]} />
-        </group>
-      );
     case 'bajaji':
-      return (
-        <group>
-          <mesh geometry={geo('circle', 1, 12)} material={shadowMat} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} scale={[0.9, 1.3, 1]} />
-          <Wheels pts={[[0, 1.0], [-0.6, -0.5], [0.6, -0.5]]} r={0.28} w={0.14} />
-          <mesh geometry={geo('box', 1.3, 0.55, 2.1)} material={body} position={[0, 0.65, 0]} />
-          <mesh geometry={geo('box', 1.36, 0.08, 2.2)} material={mat('#111827')} position={[0, 1.75, -0.05]} />
-          <mesh geometry={geo('box', 1.2, 0.5, 0.05)} material={GLASS} position={[0, 1.25, 0.95]} />
-          {[[-0.62, 0.9], [0.62, 0.9], [-0.62, -0.95], [0.62, -0.95]].map(([x, z], i) => (
-            <mesh key={i} geometry={geo('box', 0.06, 0.8, 0.06)} material={TIRE} position={[x, 1.3, z]} />
-          ))}
-        </group>
-      );
     case 'bus':
-      return (
-        <group>
-          <mesh geometry={geo('circle', 1, 12)} material={shadowMat} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} scale={[1.3, 3.4, 1]} />
-          <Wheels pts={[[-1, 2], [1, 2], [-1, -2], [1, -2]]} r={0.42} w={0.28} />
-          <mesh geometry={geo('box', 2.2, 1.6, 6.4)} material={body} position={[0, 1.35, 0]} />
-          <mesh geometry={geo('box', 2.24, 0.25, 6.44)} material={mat('#1d4ed8')} position={[0, 0.95, 0]} />
-          <mesh geometry={geo('box', 2.24, 0.55, 5.6)} material={GLASS} position={[0, 1.75, -0.2]} />
-          <mesh geometry={geo('box', 2.0, 0.6, 0.05)} material={GLASS} position={[0, 1.7, 3.21]} />
-        </group>
-      );
+      return <Built kind={kind} color={color} lite={lite} />;
     default:
       return <Car body={bodyStyle || DEFAULT_BODY[kind] || 'hatch'} color={color} lux={lux} model={model} lite={lite} />;
   }
@@ -483,6 +440,195 @@ export function Car({ body = 'hatch', color = '#e5e7eb', lux = false, model, lit
       {Object.entries(parts).map(([k, g]) => <mesh key={k} geometry={g} material={k === 'paint' ? p : M[k]} />)}
     </group>
   );
+}
+
+// ------------------------------------------------- bodas, bajaji, daladala, bicycles
+const twoWheel = (add, r, w, z, spokes, disc = true) => {
+  add('tire', place(tireGeo(r, w).clone(), 0, r, z, 0, 0, Math.PI / 2));
+  add('chrome', place(new THREE.TorusGeometry(r * 0.72, 0.014, 6, 24), 0, r, z, 0, Math.PI / 2, 0));
+  for (let k = 0; k < spokes; k++) { const a = (k / spokes) * Math.PI * 2; add('chrome', box(0.012, r * 0.7, 0.012, 0, r + Math.cos(a) * r * 0.35, z + Math.sin(a) * r * 0.35, a)); }
+  if (disc) add('disc', cylX(r * 0.36, 0.05, 16, 0, r, z));
+};
+/** A tube through points [x, y, z]. */
+const tube = (pts, r, seg = 10, sides = 7) => ni(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), seg, r, sides));
+const ball = (rx, ry, rz, x, y, z, seg = 14) => place(new THREE.SphereGeometry(1, seg, Math.round(seg * 0.7)).scale(rx, ry, rz), x, y, z);
+const both = (fn) => [-1, 1].forEach(fn);
+
+const BUILDERS = {
+  bike(add) {
+    twoWheel(add, 0.33, 0.045, 0.53, 14, false);
+    twoWheel(add, 0.33, 0.045, -0.53, 14, false);
+    const bb = [0, 0.3, -0.06], seat = [0, 0.82, -0.2], head = [0, 0.86, 0.36];
+    for (const [a, b] of [[bb, seat], [seat, head], [bb, head], [bb, [0, 0.33, -0.53]], [seat, [0, 0.33, -0.53]], [head, [0, 0.33, 0.53]]]) add('paint', tube([a, b], 0.019, 2));
+    add('chrome', tube([[0, 0.86, 0.36], [0, 1.0, 0.33]], 0.013, 2));
+    add('trim', tube([[-0.27, 1.02, 0.24], [-0.16, 1.03, 0.33], [0.16, 1.03, 0.33], [0.27, 1.02, 0.24]], 0.015, 12));
+    add('black', ball(0.075, 0.035, 0.14, 0, 0.9, -0.21));
+    add('chrome', cylX(0.09, 0.02, 14, 0.03, 0.3, -0.06));
+    both((s) => add('trim', box(0.09, 0.02, 0.06, s * 0.12, 0.3 + s * 0.15, -0.06)));
+    add('trim', box(0.16, 0.02, 0.34, 0, 0.72, -0.52)); // carrier
+  },
+  // The classic boda: long flat seat, teardrop tank, round headlamp.
+  moto(add) {
+    twoWheel(add, 0.31, 0.11, 0.64, 9);
+    twoWheel(add, 0.31, 0.13, -0.6, 9);
+    add('trim', ball(0.13, 0.15, 0.2, 0, 0.42, 0.04)); // engine
+    for (let k = 0; k < 6; k++) add('chrome', box(0.24, 0.012, 0.22, 0, 0.45 + k * 0.03, 0.1, -0.25));
+    add('trim', tube([[0, 0.78, 0.36], [0, 0.4, 0.3], [0, 0.26, 0], [0, 0.3, -0.2]], 0.025));
+    add('trim', tube([[0, 0.78, 0.36], [0, 0.74, -0.1], [0, 0.72, -0.62]], 0.026));
+    add('paint', ball(0.145, 0.13, 0.27, 0, 0.8, 0.2)); // tank
+    both((s) => { add('paint', ball(0.03, 0.09, 0.17, s * 0.13, 0.6, -0.22)); add('chrome', tube([[s * 0.09, 0.84, 0.42], [s * 0.09, 0.6, 0.54], [s * 0.09, 0.31, 0.64]], 0.024, 6)); add('chrome', tube([[s * 0.12, 0.68, -0.36], [s * 0.12, 0.33, -0.56]], 0.03, 4)); });
+    add('black', place(new THREE.CapsuleGeometry(0.115, 0.6, 5, 12).scale(1.1, 1, 0.6), 0, 0.81, -0.33, Math.PI / 2, 0, 0)); // seat
+    add('chrome', tube([[0.13, 0.36, 0.2], [0.17, 0.24, 0.05], [0.18, 0.27, -0.3], [0.19, 0.33, -0.72]], 0.036, 12));
+    add('chrome', tube([[-0.36, 1.05, 0.2], [-0.22, 1.07, 0.32], [0, 0.98, 0.37], [0.22, 1.07, 0.32], [0.36, 1.05, 0.2]], 0.014, 16));
+    both((s) => { add('black', tube([[s * 0.36, 1.05, 0.2], [s * 0.25, 1.065, 0.3]], 0.02, 3)); add('chrome', tube([[s * 0.24, 1.07, 0.3], [s * 0.3, 1.22, 0.3]], 0.007, 2)); add('black', ball(0.06, 0.045, 0.014, s * 0.31, 1.24, 0.3)); add('amber', ball(0.03, 0.03, 0.03, s * 0.17, 0.86, 0.44)); });
+    add('black', ball(0.1, 0.1, 0.07, 0, 0.9, 0.45));
+    add('light', cylZ(0.085, 0.03, 18, 0, 0.9, 0.515));
+    // mudguards
+    const guard = (z, a0, a1) => { for (let k = 0; k < 7; k++) { const a = a0 + ((a1 - a0) * k) / 6; add('paint', box(0.13, 0.012, 0.13, 0, 0.31 + Math.sin(a) * 0.36, z + Math.cos(a) * 0.36, -(a - Math.PI / 2))); } };
+    guard(0.64, 0.7, 2.5); guard(-0.6, 1.1, 3);
+    add('tail', box(0.12, 0.05, 0.04, 0, 0.74, -0.85));
+    add('plateY', box(0.17, 0.12, 0.012, 0, 0.58, -0.96, 0.25));
+  },
+  // Three-wheeler with a canvas hood, open sides and a bench behind the driver.
+  bajaji(add) {
+    for (const [x, z] of [[0, 1.0], [-0.56, -0.62], [0.56, -0.62]]) {
+      add('tire', place(tireGeo(0.24, 0.13).clone(), x, 0.24, z, 0, 0, Math.PI / 2));
+      add('disc', cylX(0.15, 0.135, 16, x, 0.24, z));
+    }
+    // tub: narrow nose, wide tail
+    const tub = ext(chaikin([[-1.18, 0.3], [-1.2, 0.86], [-0.6, 0.9], [-0.5, 0.42], [0.62, 0.42], [0.8, 0.88], [1.12, 0.86], [1.28, 0.5], [1.18, 0.3]], 1, 0.16), 1.28, 0.05, 2);
+    const p = tub.attributes.position;
+    for (let i = 0; i < p.count; i++) { const z = p.getZ(i); if (z > 0.2) p.setX(i, p.getX(i) * (1 - Math.min(1, (z - 0.2) / 1.05) * 0.42)); }
+    tub.computeVertexNormals();
+    add('paint', tub);
+    add('paint', ball(0.17, 0.09, 0.3, 0, 0.5, 1.12)); // front mudguard
+    // hood
+    add('black', ext(chaikin([[-1.16, 0.88], [-1.2, 1.62], [-1.0, 1.76], [0.4, 1.78], [0.72, 1.7], [0.7, 1.64], [-0.95, 1.68], [-1.08, 1.56], [-1.06, 0.88]], 1, 0.2), 1.26, 0.03, 2));
+    both((s) => {
+      add('trim', tube([[s * 0.44, 0.86, 0.94], [s * 0.54, 1.3, 0.82], [s * 0.58, 1.72, 0.68]], 0.022, 5));
+      add('trim', tube([[s * 0.6, 0.45, -0.42], [s * 0.6, 1.1, -0.44], [s * 0.6, 1.72, -0.46]], 0.02, 4));
+      add('black', box(0.02, 0.5, 0.5, s * 0.61, 1.12, -0.82));
+      add('light', cylZ(0.07, 0.04, 16, s * 0.27, 0.66, 1.25));
+      add('amber', box(0.08, 0.04, 0.03, s * 0.36, 0.78, 1.12));
+      add('tail', box(0.09, 0.13, 0.03, s * 0.5, 0.62, -1.26));
+      add('trim', tube([[s * 0.47, 1.12, 0.88], [s * 0.66, 1.16, 0.9]], 0.01, 2));
+      add('black', box(0.09, 0.12, 0.02, s * 0.69, 1.17, 0.9));
+    });
+    add('glass', box(0.98, 0.72, 0.02, 0, 1.29, 0.83, -0.29));
+    add('black', box(1.12, 0.09, 0.45, 0, 0.62, -0.72)); add('black', box(1.12, 0.45, 0.09, 0, 0.9, -1.0, -0.12)); add('black', box(0.5, 0.09, 0.36, 0, 0.66, 0.16));
+    add('trim', tube([[-0.3, 0.98, 0.62], [0, 0.95, 0.7], [0.3, 0.98, 0.62]], 0.016, 8)); add('trim', tube([[0, 0.95, 0.7], [0, 0.5, 0.85]], 0.02, 2));
+    add('plateY', box(0.36, 0.11, 0.015, 0, 0.46, -1.27)); add('plate', box(0.3, 0.09, 0.015, 0, 0.42, 1.3));
+  },
+  // Daladala: a mini-bus with separate windows, a sliding door, roof rack and a coloured stripe.
+  bus(add, lite) {
+    const L = 6.4, W = 2.16, R = 0.4, yb = 0.42, wz = 2.0;
+    const arcs = (z) => arc(z, R, R + 0.12, yb, 12);
+    const top = chaikin([[-L / 2, yb], [-L / 2, 1.98], [-3.0, 2.12], [2.55, 2.12], [2.86, 1.98], [3.13, 1.22], [3.2, 1.06], [3.2, yb]], 2, 0.16);
+    const shell = ext([...top, ...arcs(wz), ...arcs(-wz)], W, 0.07, 3);
+    const p = shell.attributes.position;
+    for (let i = 0; i < p.count; i++) { const y = p.getY(i), z = p.getZ(i); p.setX(i, p.getX(i) * (1 - 0.055 * Math.max(0, (y - 1.1) / 1.05) - 0.07 * Math.max(0, (Math.abs(z) - 2.8) / 0.45) ** 2)); }
+    add('paint', shell);
+    both((s) => {
+      // window band, split by pillars that follow the slight lean of the side
+      for (let k = 0; k < 5; k++) add('glass', box(0.03, 0.58, 0.94, s * 1.052, 1.62, -2.42 + k * 1.05, 0, 0, s * 0.055));
+      add('glass', box(0.03, 0.56, 0.52, s * 1.03, 1.6, 2.52, 0, 0, s * 0.055));
+      for (let k = 0; k < 5; k++) if (!lite) add('trim', box(0.035, 0.02, 0.94, s * 1.058, 1.66, -2.42 + k * 1.05, 0, 0, s * 0.055));
+      add('stripe', box(0.02, 0.2, 5.9, s * 1.086, 1.12, -0.05)); add('stripe2', box(0.02, 0.05, 5.9, s * 1.087, 0.97, -0.05));
+      add('light', box(0.34, 0.17, 0.05, s * 0.76, 0.9, 3.26)); add('amber', box(0.1, 0.17, 0.05, s * 0.99, 0.9, 3.22));
+      add('tail', box(0.14, 0.34, 0.05, s * 0.93, 1.02, -3.28)); add('amber', box(0.14, 0.12, 0.05, s * 0.93, 1.3, -3.28));
+      add('trim', tube([[s * 1.0, 1.55, 2.85], [s * 1.22, 1.62, 2.98]], 0.02, 3)); add('black', box(0.05, 0.32, 0.18, s * 1.26, 1.5, 3.0));
+      for (const z of [wz, -wz]) {
+        add('tire', place(tireGeo(R, 0.26).clone(), s * (W / 2 - 0.16), R, z, 0, 0, Math.PI / 2));
+        add('disc', cylX(R * 0.66, 0.24, 18, s * (W / 2 - 0.16), R, z)); add('chrome', cylX(R * 0.4, 0.05, 12, s * (W / 2 - 0.03), R, z));
+        add('trim', ext([...arc(z, R, R + 0.12, yb), ...arc(z, R, R + 0.07, yb).reverse()], W + 0.02, 0.02, 1));
+      }
+      add('trim', box(0.03, 0.03, 4.6, s * 0.86, 2.27, -0.6)); for (const z of [-2.7, -0.6, 1.5]) add('trim', box(0.03, 0.12, 0.03, s * 0.86, 2.22, z));
+    });
+    // sliding passenger door seams on the kerb side
+    for (const z of [0.25, 1.32]) add('trim', box(0.012, 1.42, 0.02, -1.09, 1.2, z)); add('chrome', box(0.03, 0.04, 0.16, -1.1, 1.24, 0.42));
+    add('glass', box(1.86, 0.78, 0.03, 0, 1.62, 3.055, -0.34)); add('glass', box(1.7, 0.6, 0.03, 0, 1.62, -3.275));
+    add('black', box(1.05, 0.16, 0.05, 0, 0.9, 3.26)); add('trim', box(2.1, 0.2, 0.14, 0, 0.52, 3.24)); add('trim', box(2.1, 0.2, 0.14, 0, 0.52, -3.24));
+    add('plate', box(0.44, 0.12, 0.02, 0, 0.54, 3.32)); add('plateY', box(0.44, 0.12, 0.02, 0, 0.72, -3.29));
+    if (!lite) { add('trim', box(0.02, 0.5, 0.02, -0.4, 1.4, 3.16, -0.34, 0, 0.9)); add('trim', box(0.02, 0.5, 0.02, 0.4, 1.4, 3.16, -0.34, 0, 0.9)); }
+    for (let k = 0; k < 4; k++) add('trim', box(1.72, 0.02, 0.04, 0, 2.26, -2.6 + k * 1.35)); // rack
+  },
+};
+const BLOB = { bike: [0.3, 0.84], moto: [0.42, 1.05], bajaji: [0.9, 1.35], bus: [1.3, 3.4] };
+const extraMats = () => {
+  const M = carMats();
+  if (!M.amber) {
+    const s = (o) => new THREE.MeshStandardMaterial(o);
+    M.amber = s({ color: '#f59e0b', roughness: 0.3, emissive: new THREE.Color('#7a3d00') });
+    M.stripe = s({ color: '#1741b0', roughness: 0.4 }); M.stripe2 = s({ color: '#f4f4f0', roughness: 0.4 });
+  }
+  return M;
+};
+function Built({ kind, color, lite }) {
+  const key = `built:${kind}:${lite ? 1 : 0}`;
+  if (!partCache.has(key)) {
+    const parts = {};
+    BUILDERS[kind]((k, g) => (parts[k] ||= []).push(g), lite);
+    partCache.set(key, Object.fromEntries(Object.entries(parts).map(([k, gs]) => [k, mergeGeometries(gs, false)])));
+  }
+  const M = extraMats();
+  return (
+    <group>
+      <mesh geometry={geo('circle', 1, 16)} material={shadowMat} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} scale={[...BLOB[kind], 1]} />
+      {Object.entries(partCache.get(key)).map(([k, g]) => <mesh key={k} geometry={g} material={k === 'paint' ? paint(color, lite) : M[k]} />)}
+    </group>
+  );
+}
+
+// The rider on a boda in traffic: helmet, jacket, hands on the bars.
+let riderParts = null;
+const buildRider = () => (riderParts ||= {
+  cloth: mergeGeometries([ball(0.17, 0.26, 0.13, 0, 1.18, -0.16), tube([[-0.16, 1.34, -0.12], [-0.27, 1.16, 0.04], [-0.31, 1.08, 0.22]], 0.05), tube([[0.16, 1.34, -0.12], [0.27, 1.16, 0.04], [0.31, 1.08, 0.22]], 0.05)]),
+  dark: mergeGeometries([tube([[-0.08, 0.92, -0.2], [-0.17, 0.84, 0.14], [-0.15, 0.36, 0.06]], 0.072), tube([[0.08, 0.92, -0.2], [0.17, 0.84, 0.14], [0.15, 0.36, 0.06]], 0.072), ball(0.05, 0.04, 0.12, -0.15, 0.32, 0.12, 8), ball(0.05, 0.04, 0.12, 0.15, 0.32, 0.12, 8), ball(0.125, 0.085, 0.05, 0, 1.6, -0.015, 12)]),
+  skin: mergeGeometries([ball(0.05, 0.08, 0.05, 0, 1.44, -0.12, 8), ball(0.04, 0.035, 0.05, -0.32, 1.07, 0.24, 8), ball(0.04, 0.035, 0.05, 0.32, 1.07, 0.24, 8), ball(0.09, 0.1, 0.09, 0, 1.55, -0.09, 10)]),
+});
+const JACKETS = ['#b91c1c', '#1d4ed8', '#ea580c', '#15803d', '#475569', '#ca8a04'];
+export function BodaRider({ i = 0 }) {
+  const g = buildRider();
+  return (
+    <group>
+      <mesh geometry={g.cloth} material={mat(JACKETS[i % JACKETS.length])} />
+      <mesh geometry={g.dark} material={mat('#1b2029')} />
+      <mesh geometry={g.skin} material={mat(['#4a2c20', '#5c3826', '#3b2219'][i % 3])} />
+      <mesh geometry={geo('sphere', 0.14, 14, 10)} material={paint(JACKETS[(i + 2) % JACKETS.length], true)} position={[0, 1.61, -0.09]} scale={[1, 1.02, 1.1]} />
+    </group>
+  );
+}
+
+// Headlights: a pool of light on the road ahead, fading in at dusk.
+let beam = null;
+function beamMat() {
+  if (beam) return beam;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 256;
+  const x = c.getContext('2d');
+  for (const cx of [44, 84]) {
+    const g = x.createRadialGradient(cx, 200, 4, cx, 150, 110);
+    g.addColorStop(0, 'rgba(255,240,205,.75)'); g.addColorStop(0.45, 'rgba(255,236,196,.28)'); g.addColorStop(1, 'rgba(255,236,196,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 128, 256);
+  }
+  // Fade every side to nothing so no edge shows on the road.
+  x.globalCompositeOperation = 'destination-in';
+  for (const [w, h] of [[128, 0], [0, 256]]) {
+    const g = x.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(w ? 0.38 : 0.5, '#000'); g.addColorStop(w ? 0.62 : 0.86, '#000'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 128, 256);
+  }
+  beam = track(new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 'opacity', 0.62);
+  beam.opacity = 0.62 * cityNight.v;
+  return beam;
+}
+const beamGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).rotateY(0);
+export function Headlights({ kind }) {
+  const small = kind === 'moto' || kind === 'bajaji';
+  const front = kind === 'bus' ? 3.1 : small ? 0.7 : 1.9;
+  const len = small ? 6 : 9;
+  // The texture's bright end sits at the bumper.
+  return <mesh geometry={beamGeo} material={beamMat()} position={[0, 0.06, front + len / 2]} rotation={[0, Math.PI, 0]} scale={[small ? 3 : 5, 1, len]} renderOrder={2} />;
 }
 
 export function Boat({ color = '#f8fafc' }) {

@@ -6,6 +6,7 @@ import { memo, useMemo } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { track } from './CityDecor.jsx';
+import { lit, weather } from './gfx.js';
 
 // ------------------------------------------------------------------ zones
 export const ZONES = {
@@ -40,10 +41,11 @@ function facade(kind) {
     x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
     if (kind === 'glass') {
       const g = x.createLinearGradient(0, 0, W, H);
-      g.addColorStop(0, '#3f6f99'); g.addColorStop(0.5, '#7fa7cc'); g.addColorStop(1, '#335d84');
+      g.addColorStop(0, '#5d7f96'); g.addColorStop(0.5, '#7d9fb4'); g.addColorStop(1, '#4b6b80');
       x.fillStyle = g; x.fillRect(0, 0, W, H);
       x.fillStyle = '#2b3a46'; x.fillRect(0, 0, W, 6); x.fillRect(0, 0, 5, H);
-      x.fillStyle = 'rgba(255,255,255,.18)'; x.beginPath(); x.moveTo(20, H); x.lineTo(70, 0); x.lineTo(90, 0); x.lineTo(40, H); x.fill();
+      x.fillStyle = 'rgba(28,40,50,.55)'; x.fillRect(0, H * 0.78, W, H * 0.22); // spandrel panel
+      x.fillStyle = 'rgba(20,28,34,.8)'; x.fillRect(W / 2 - 1.5, 0, 3, H);
     } else if (kind === 'stone') {
       x.fillStyle = 'rgba(120,90,50,.10)'; for (let i = 0; i < 40; i++) x.fillRect(Math.random() * W, Math.random() * H, 8 + Math.random() * 20, 3 + Math.random() * 10);
       x.fillStyle = '#e7dcc4'; x.beginPath(); x.moveTo(30, 108); x.lineTo(30, 52); x.arc(64, 52, 34, Math.PI, 0); x.lineTo(98, 108); x.fill();
@@ -65,18 +67,21 @@ function facade(kind) {
       const big = kind === 'commercial';
       const [wx, wy, ww, wh] = big ? [14, 24, 100, 62] : [28, 22, 72, 66];
       x.fillStyle = '#d9d4ca'; x.fillRect(wx - 6, wy - 6, ww + 12, wh + 14); // frame + sill
-      x.fillStyle = '#41586b'; x.fillRect(wx, wy, ww, wh);
+      const p = x.createLinearGradient(wx, wy, wx + ww, wy + wh); p.addColorStop(0, '#7792a3'); p.addColorStop(0.5, '#33454f'); p.addColorStop(1, '#1b272e');
+      x.fillStyle = p; x.fillRect(wx, wy, ww, wh);
       x.fillStyle = 'rgba(255,255,255,.22)'; x.fillRect(wx + 4, wy + 4, ww * 0.3, wh - 8);
       x.fillStyle = '#d9d4ca';
       if (big) { for (let i = 1; i < 4; i++) x.fillRect(wx + (ww / 4) * i - 2, wy, 4, wh); }
       else { x.fillRect(wx + ww / 2 - 2, wy, 4, wh); x.fillRect(wx, wy + wh / 2 - 2, ww, 4); }
       if (kind === 'commercial') { x.strokeStyle = 'rgba(30,30,30,.55)'; x.lineWidth = 2; for (let i = wx + 8; i < wx + ww; i += 10) { x.beginPath(); x.moveTo(i, wy); x.lineTo(i, wy + wh); x.stroke(); } }
-      x.fillStyle = 'rgba(0,0,0,.08)'; x.fillRect(0, H - 4, W, 4);
+      x.fillStyle = 'rgba(0,0,0,.1)'; x.fillRect(0, H - 4, W, 4);
+      x.fillStyle = 'rgba(0,0,0,.3)'; x.fillRect(wx, wy, ww, 5); x.fillRect(wx, wy, 4, wh); // depth of the window reveal
+      x.fillStyle = 'rgba(70,50,30,.16)'; for (let k = 0; k < 9; k++) x.fillRect(wx + 4 + (k * 37) % ww, wy + wh + 8, 3, 8 + (k * 11) % 14);
     }
   });
   const glow = tex(W, H, (x) => { x.fillStyle = '#000'; x.fillRect(0, 0, W, H); });
   // Night: a mix of lit windows comes from a second, wider tile so the pattern doesn't repeat.
-  const lit = tex(512, 512, (x) => {
+  const litMap = tex(512, 512, (x) => {
     x.fillStyle = '#000'; x.fillRect(0, 0, 512, 512);
     for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
       if (rnd() > (kind === 'glass' ? 0.55 : 0.5)) continue;
@@ -88,9 +93,10 @@ function facade(kind) {
       else x.fillRect(ox + 28, oy + 22, 72, 66);
     }
   });
-  lit.repeat.set(0.25, 0.25);
+  litMap.repeat.set(0.25, 0.25);
   void glow;
-  return track(new THREE.MeshLambertMaterial({ map: day, vertexColors: true, emissive: new THREE.Color('#ffffff'), emissiveMap: lit, emissiveIntensity: 0 }), 'emissive', 1.05);
+  const glass = kind === 'glass';
+  return track(weather(lit({ map: day, vertexColors: true, roughness: glass ? 0.07 : 0.86, metalness: glass ? 0.62 : 0, emissive: new THREE.Color('#ffffff'), emissiveMap: litMap, emissiveIntensity: 0 }), glass ? 'glass' : 'wall'), 'emissive', glass ? 0.42 : 0.9);
 }
 
 // Ground-floor shopfronts: roller doors, glass, a sign band (signs come from the sign atlas).
@@ -104,7 +110,7 @@ function shopMat() {
     x.fillStyle = '#2d2d2d'; x.fillRect(0, 36, 256, 6);
   });
   const g = tex(256, 128, (x) => { x.fillStyle = '#000'; x.fillRect(0, 0, 256, 128); x.fillStyle = '#ffcf85'; x.fillRect(140, 44, 104, 84); });
-  return track(new THREE.MeshLambertMaterial({ map: t, vertexColors: true, emissive: new THREE.Color('#ffffff'), emissiveMap: g, emissiveIntensity: 0 }), 'emissive', 1.2);
+  return track(weather(lit({ map: t, vertexColors: true, roughness: 0.6, emissive: new THREE.Color('#ffffff'), emissiveMap: g, emissiveIntensity: 0 }), 'wall'), 'emissive', 1.2);
 }
 
 // Painted shop signs (all made-up businesses), one atlas: 4 × 4 signs.
@@ -123,7 +129,7 @@ function signMat() {
       x.fillText(text, ox + 128, oy + 33, 236);
     });
   }, false);
-  return track(new THREE.MeshLambertMaterial({ map: t, emissive: new THREE.Color('#ffffff'), emissiveMap: t, emissiveIntensity: 0 }), 'emissive', 0.55);
+  return track(lit({ map: t, roughness: 0.5, emissive: new THREE.Color('#ffffff'), emissiveMap: t, emissiveIntensity: 0 }), 'emissive', 0.55);
 }
 
 let MATS = null;
@@ -136,8 +142,9 @@ const mats = () => (MATS ||= {
   zdoor: facade('zdoor'),
   shop: shopMat(),
   sign: signMat(),
-  plain: new THREE.MeshLambertMaterial({ vertexColors: true }),
-  water: new THREE.MeshLambertMaterial({ color: '#38bdf8', emissive: new THREE.Color('#0ea5e9'), emissiveIntensity: 0.25 }),
+  plain: weather(lit({ vertexColors: true, roughness: 0.8 }), 'wall'),
+  roof: weather(lit({ vertexColors: true, roughness: 0.6 }), 'roof'),
+  water: lit({ color: '#1fa3c4', roughness: 0.05, emissive: new THREE.Color('#0a6f8f'), emissiveIntensity: 0.25 }),
 });
 
 // ------------------------------------------------------------------ geometry builder
@@ -173,7 +180,7 @@ function cyl(x, y, z, r, h, color, seg = 10) {
   return colorize(g, color);
 }
 function hipRoof(x, y, z, w, d, h, color) {
-  const g = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4);
+  const g = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4).toNonIndexed().rotateY(Math.PI / 4); // flat faces, so the sheets' ridges run straight
   g.scale(w, h, d);
   g.translate(x, y + h / 2, z);
   g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
@@ -280,7 +287,7 @@ function build(b, parts) {
       const [rx, rz] = P(0, d / 2 + 0.88);
       push('plain', box(rx, gh + (f - 1) * fh + 0.1, rz, w * 0.6, 0.85, 0.05, '#57534e', 0, 0, ry));
     }
-    if (!tall && rnd() < 0.45) push('plain', hipRoof(x, top, z, w * 1.12, d * 1.12, 1.4, pick(ROOF_TILES)));
+    if (!tall && rnd() < 0.45) push('roof', hipRoof(x, top, z, w * 1.12, d * 1.12, 1.4, pick(ROOF_TILES)));
     else {
       push('plain', box(x, top, z, w + 0.2, 0.5, d + 0.2, '#c8c1b3', 0, 0, ry));
       push('plain', cyl(x + w * 0.2, top + 0.5, z - d * 0.2, 0.55, 1.2, pick(['#111827', '#1d4ed8'])));
@@ -293,7 +300,7 @@ function build(b, parts) {
     const [vx, vz] = P(0, d / 2 + 0.9);
     push('plain', box(vx, 0, vz, w * 0.9, 0.2, 1.8, '#d6d3d1', 0, 0, ry));
     for (const k of [-1, 1]) { const [px, pz] = P(k * w * 0.4, d / 2 + 1.6); push('plain', box(px, 0, pz, 0.2, 2.8, 0.2, '#f5f5f4', 0, 0, ry)); }
-    push('plain', hipRoof(x, 3.2, z + 0, w * 1.15, d * 1.3, 1.3, pick(['#8a8f96', '#9a4a2a', '#3b6ea5', '#b5452f'])));
+    push('roof', hipRoof(x, 3.2, z + 0, w * 1.15, d * 1.3, 1.3, pick(['#8a8f96', '#9a4a2a', '#3b6ea5', '#b5452f'])));
   } else if (zone === 'stonetown') {
     // Coral-stone townhouses: carved doors, shuttered arches, wooden balconies, flat roofs.
     const floors = 2 + Math.floor(rnd() * 3), fh = 3.3;
@@ -310,7 +317,7 @@ function build(b, parts) {
       const [cx, cz] = P(0, d / 2 + 0.55);
       push('plain', box(cx, f * fh + 2.2, cz, w * 0.78, 0.12, 1.2, '#4a2f18', 0, 0, ry));
     }
-    if (rnd() < 0.35) push('plain', hipRoof(x, top, z, w * 1.05, d * 1.05, 0.9, '#9a4a2a'));
+    if (rnd() < 0.35) push('roof', hipRoof(x, top, z, w * 1.05, d * 1.05, 0.9, '#9a4a2a'));
     else push('plain', box(x, top, z, w + 0.1, 0.55, d + 0.1, '#d9c7a1', 0, 0, ry));
   } else if (zone === 'masaki') {
     if (b.villa) {
@@ -322,7 +329,7 @@ function build(b, parts) {
       const [vx, vz] = P(0, -D * 0.12);
       const vw = w * 0.75, vd = d * 0.55;
       push('residential', box(vx, 0, vz, vw, 6, vd, pick(WALLS.masaki), 3, 3, ry));
-      push('plain', hipRoof(vx, 6, vz, vw * 1.15, vd * 1.2, 1.8, pick(ROOF_TILES)));
+      push('roof', hipRoof(vx, 6, vz, vw * 1.15, vd * 1.2, 1.8, pick(ROOF_TILES)));
       const [px, pz] = P(w * 0.2, D * 0.28);
       const pool = new THREE.BoxGeometry(2.6, 0.08, 1.6); pool.translate(px, 0.06, pz);
       push('water', pool);

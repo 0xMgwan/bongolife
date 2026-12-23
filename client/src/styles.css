@@ -1749,6 +1749,7 @@ html, body { background: #1e2a47; }
 .cam-bar { position: absolute; left: 0; right: 0; bottom: calc(26px + var(--safe-bottom)); display: flex; justify-content: center; align-items: center; gap: 46px; }
 .cam-shutter { width: 76px; height: 76px; border-radius: 50%; background: #fff; border: 6px solid rgba(255,255,255,.5); box-shadow: 0 0 0 3px #141414, 0 6px 20px rgba(0,0,0,.35); }
 .cam-shutter:active { transform: scale(.92); }
+.cam-x.on { background: var(--gold) !important; }
 .cam-x { width: 44px; height: 44px; border-radius: 50%; background: rgba(20,20,20,.75); color: #fff; font-size: 18px; }
 body.cam-flash::after { content: ''; position: fixed; inset: 0; background: #fff; z-index: 999; animation: fadein .3s reverse forwards; pointer-events: none; }
 .cam-preview { position: absolute; inset: 0; z-index: 41; background: rgba(10,10,10,.88); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: calc(16px + var(--safe-top)) 16px calc(16px + var(--safe-bottom)); }
@@ -2218,3 +2219,40 @@ body.cam-flash::after { content: ''; position: fixed; inset: 0; background: #fff
 .achv b { display: block; font-size: 13.5px; }
 .achv-bar { height: 6px; background: #e7e5e4; border-radius: 99px; overflow: hidden; margin: 4px 0 2px; }
 .achv-bar > div { height: 100%; background: linear-gradient(90deg, #22c55e, #16a34a); }
+
+/* ------------------------------------------------ daily games & weekly league */
+.daily-hud { position: absolute; top: calc(82px + var(--safe-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 31; width: min(340px, calc(100vw - 32px)); box-sizing: border-box; background: var(--paper, #fff); color: var(--ink); border: 2px solid var(--ink-hard, #111); border-radius: 18px; padding: 10px 12px; box-shadow: 3px 3px 0 var(--ink-hard, #111); }
+.dh-top { display: flex; align-items: center; gap: 10px; }
+.dh-top > span { flex: 1; letter-spacing: 1px; }
+.dh-top button { width: 32px; height: 32px; margin: -4px -4px -4px 0; color: var(--mute); }
+.hunt-bar p { margin: 4px 0 8px; font-weight: 700; font-size: 14px; line-height: 1.35; }
+.dh-meter { height: 14px; border-radius: 999px; background: #dbe4ee; overflow: hidden; border: 1.5px solid var(--ink-hard, #111); }
+.dh-meter i { display: block; height: 100%; border-radius: 999px; background: #60a5fa; transition: width .5s, background .5s; }
+.hunt-bar.warm .dh-meter i { background: #fbbf24; } .hunt-bar.hot .dh-meter i { background: #f97316; } .hunt-bar.fire .dh-meter i { background: #dc2626; }
+.hunt-bar.fire { animation: hunt-fire .9s ease-in-out infinite alternate; }
+@keyframes hunt-fire { to { box-shadow: 3px 3px 0 var(--ink-hard, #111), 0 0 26px rgba(239, 68, 68, .75); } }
+.dh-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-weight: 700; font-size: 13px; }
+.race-bar .race-time { font-size: 24px; font-variant-numeric: tabular-nums; min-width: 84px; }
+.race-gap { display: flex; justify-content: space-between; font-size: 13px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.race-gap i { font-style: normal; color: var(--mute); } .race-gap .ahead { color: #15803d; } .race-gap .behind { color: #b91c1c; }
+.race-count { position: absolute; inset: 0; z-index: 32; display: grid; place-items: center; pointer-events: none !important; font: 900 min(34vw, 190px) 'Archivo Variable', Archivo, sans-serif; color: #fff; text-shadow: 0 6px 0 #111, 0 0 40px rgba(0, 0, 0, .5); animation: race-count .9s ease-out both; }
+.race-count.go { color: var(--gold); font-size: min(24vw, 150px); }
+@keyframes race-count { from { transform: scale(1.7); opacity: 0; } 25% { transform: scale(1); opacity: 1; } to { transform: scale(.9); opacity: 0; } }
+.daily-card { text-align: center; } .daily-card .btn { margin-top: 8px; } .daily-card h3 { font-size: 26px; margin: 4px 0; } .daily-card p { margin: 4px 0; }
+.dc-em { font-size: 56px; line-height: 1.1; }
+.dc-grid { font-size: 22px; line-height: 1.35; letter-spacing: 2px; margin: 8px 0; }
+.league-pop { position: absolute; bottom: calc(180px + var(--safe-bottom, 0px)); left: 50%; transform: translateX(-50%); z-index: 30; white-space: nowrap; background: var(--ink-hard, #111); color: #fff; border-radius: 999px; padding: 8px 16px; font-weight: 700; font-size: 14px; animation: league-pop 2.6s both; }
+.league-pop b { color: var(--gold); }
+@keyframes league-pop { from { opacity: 0; translate: 0 18px; } 12%, 82% { opacity: 1; translate: 0 0; } to { opacity: 0; translate: 0 -14px; } }
+.dl-hero { border-radius: 20px; padding: 14px; text-align: center; margin-bottom: 10px; color: #fff; font-size: 14px; }
+.dl-hero.gold { background: linear-gradient(160deg, #b45309, #78350f); } .dl-hero.red { background: linear-gradient(160deg, #991b1b, #450a0a); } .dl-hero.dark { background: linear-gradient(160deg, #1f2937, #030712); }
+.dl-hero h3 { margin: 4px 0; font-size: 22px; }
+.dl-chests { display: flex; justify-content: center; gap: 12px; margin: 10px 0; }
+.dl-chests span { display: grid; gap: 2px; font-size: 34px; padding: 8px 12px; border-radius: 14px; background: rgba(0, 0, 0, .25); } .dl-chests b { font-size: 12px; }
+.dl-chests .now { outline: 2.5px solid #fde047; } .dl-chests .lost { opacity: .55; }
+.dl-map { display: block; width: 100%; max-height: 190px; margin: 8px 0; }
+.dl-tiers { display: flex; justify-content: center; gap: 10px; font-size: 24px; align-items: center; } .dl-tiers .on { font-size: 42px; } .dl-tiers .off { filter: grayscale(1); opacity: .5; }
+.dl-row { display: flex; align-items: center; gap: 8px; padding: 7px 4px; font-size: 14px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.dl-row > span:first-child { width: 26px; text-align: center; } .dl-row .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dl-row.me { background: #fef9c3; border-radius: 10px; font-weight: 700; } .dl-row.up > span:first-child { box-shadow: inset 3px 0 #22c55e; } .dl-row.down > span:first-child { box-shadow: inset 3px 0 #ef4444; } .dl-row.done { opacity: .6; }
+@media (prefers-reduced-motion: reduce) { .hunt-bar.fire, .race-count, .league-pop { animation-duration: .01s; } .race-count { opacity: 1; animation: none; } .league-pop { animation: none; } }

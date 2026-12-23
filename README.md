@@ -32,6 +32,7 @@ The game opens on your phone over the same Wi-Fi at `http://<your-computer-ip>:5
 Production:
 
 ```bash
+npm test             # rules of the daily games and the league, on a throwaway database
 npm run build
 JWT_SECRET=... npm start   # serves the API + built client on $PORT (default 8787)
 ```
@@ -63,6 +64,18 @@ Deploy it on a host that supports WebSockets and a persistent disk (Render, Fly.
 **Wallet:** `server/src/payments/index.js`. When `NTZS_API_KEY` is set, top-ups go through nTZS mobile money (push/STK or Lipa Namba) into your nTZS **platform wallet**. No `userId` is sent; each deposit is tagged with `endUser.reference = bl_<playerId>`. Players are credited as soon as the signed `deposit.completed` webhook arrives (HMAC-SHA256 over `timestamp.body`). A background poller is the fallback. Either way, a top-up is credited exactly once (compare-and-set). Without keys, dev runs a clearly labelled **demo** provider. Demo is disabled in production.
 
 **Cheating guards:** the server checks every purchase, shift and activity: you must be near the place, have the money, the job's requirements and enough energy, and the timer must have finished. Movement packets that jump too far are rejected.
+
+## Daily games and the weekly league
+
+- **Hazina ya Leo (treasure hunt):** three chests a day in Dar, in the same spots for everyone. Riddles, a hot/cold meter, six digs per chest, a streak bonus and a result grid to share. Spots stay on the server until a chest is found or lost (`server/src/hunt.js`).
+- **Mbio za Leo (ghost race):** a new street course every day, run on foot against recordings of real players. The server checks each run's speed, route and time. The top three are paid after midnight, Tanzanian time (`server/src/race.js`).
+- **Ligi ya Wiki (weekly league):** playing earns points, with a daily cap per activity. Groups of 30, five divisions, promotion and relegation every Monday (`server/src/league.js`).
+
+Prizes, caps and points live in `HUNT`, `RACE` and `LEAGUE` in `shared/world.js`.
+
+## Graphics levels
+
+`client/src/three/gfx.js` picks a level: `high` (computers: ambient occlusion, bloom, soft shadows, 3D grass), `phone` (30 fps, no post-processing) or `low` (weak devices: simple materials, no shadows). Players can change it in Settings.
 
 ## Testing headless
 In a hidden or background tab, browsers pause `requestAnimationFrame`. Add `?raf-shim` (dev builds only) to drive frames with timers.

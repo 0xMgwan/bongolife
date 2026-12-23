@@ -5,6 +5,21 @@ import { useStore } from '../store.js';
 import { api } from '../api.js';
 import { sfx } from '../audio.js';
 import { L } from '../i18n.js';
+import { local, view } from '../net.js';
+
+// Portrait: the camera drops to face height in front of you and the background goes soft.
+let before = null;
+function setPortrait(on) {
+  if (on) {
+    before = { yaw: view.yaw, pitch: view.pitch, street: view.street };
+    Object.assign(view, { street: true, yaw: local.ry + 0.35, pitch: 0.02 });
+    useStore.setState({ portrait: [local.x, 1.4, local.z] });
+  } else {
+    if (before) Object.assign(view, before);
+    before = null;
+    useStore.setState({ portrait: null });
+  }
+}
 
 /** Set by the 3D canvas (see GameScene): renders a fresh frame and returns it as a canvas. */
 export const cameraHook = { grab: null };
@@ -39,7 +54,8 @@ export function CameraOverlay() {
   const [caption, setCaption] = useState('');
   const [busy, setBusy] = useState(false);
   const toast = useStore((s) => s.toast);
-  useEffect(() => { if (!on) { setShot(null); setCaption(''); } }, [on]);
+  const portrait = useStore((s) => s.portrait);
+  useEffect(() => { if (!on) { setShot(null); setCaption(''); if (useStore.getState().portrait) setPortrait(false); } }, [on]);
   if (!on) return null;
   const close = () => useStore.setState({ cameraMode: false });
   const snap = async () => {
@@ -98,7 +114,7 @@ export function CameraOverlay() {
       <div className="cam-bar">
         <button className="cam-x" onClick={close}>✕</button>
         <button className="cam-shutter" onClick={snap} aria-label={L('Piga picha', 'Take photo')} />
-        <span style={{ width: 44 }} />
+        <button className={`cam-x ${portrait ? 'on' : ''}`} onClick={() => { sfx('click'); setPortrait(!portrait); }} aria-pressed={!!portrait} aria-label={L('Picha ya uso', 'Portrait')} title={L('Picha ya uso', 'Portrait')}>👤</button>
       </div>
     </div>
   );

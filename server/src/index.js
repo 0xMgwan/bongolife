@@ -39,6 +39,8 @@ import * as afya from './health.js';
 import * as lift from './lift.js';
 import { guardOf, expireTick as guardsTick } from './guards.js';
 import { startNews, story as newsStory } from './news.js';
+import * as race from './race.js';
+import * as league from './league.js';
 
 const PORT = Number(process.env.PORT) || 8787;
 const app = express();
@@ -473,6 +475,10 @@ import('./buyback.js').then((m) => {
   setTimeout(run, 60_000);
   setInterval(run, 3600_000);
 });
+// Daily race podium and weekly league: close whatever has ended.
+const leagueTick = () => { for (const [n, f] of [['race', race.tick], ['league', league.tick]]) try { f(); } catch (e) { console.error(`[${n}]`, e.message); } };
+leagueTick();
+setInterval(leagueTick, 60_000);
 // Shop rent: reminders, charges, grace period and closing (every 5 minutes).
 setInterval(() => { try { shopRentTick(); } catch (e) { console.error('[rent]', e.message); } }, 5 * 60_000);
 

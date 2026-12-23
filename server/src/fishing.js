@@ -4,6 +4,7 @@
 import { db, getUser, saveFields, addMoney, GameError, now } from './db.js';
 import { FISHING, FISH, fishById, placeById, cityAt } from '../../shared/world.js';
 import { positionOf, broadcast } from './presence.js';
+import * as league from './league.js';
 import * as news from './news.js';
 import { hasPerk } from './premium.js';
 
@@ -93,6 +94,7 @@ export function reel(uid, won) {
   if (!(Number(won) >= c.pulls)) return { landed: false, reason: 'escaped', species: c.species };
   const u = getUser(uid);
   const id = q.add.run(uid, c.species, c.kg, c.city, t).lastInsertRowid;
+  league.award(uid, 'fish');
   const f = fishById[c.species];
   const rec = q.record.get(c.species);
   let record = false;

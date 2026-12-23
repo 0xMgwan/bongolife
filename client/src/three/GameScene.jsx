@@ -1,22 +1,26 @@
 import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { gameClock, CITIES } from '@shared/world.js';
+import { CITIES } from '@shared/world.js';
 import { City } from './City.jsx';
 import { LocalPlayer, RemotePlayers, ParkedCar } from './Players.jsx';
 import { AudioDriver } from './AudioDriver.jsx';
 import { ActivityScene, SCENES, SCENE_ORIGIN, sceneCam, sceneFocus } from './Scenes.jsx';
-import { Effects } from './Effects.jsx';
+import { Effects, composerHook } from './Effects.jsx';
 import { cameraHook } from '../ui/Camera.jsx';
-import { setCityNight } from './CityDecor.jsx';
+import { Sky, SunShadows } from './Sky.jsx';
+import { tierOf } from './gfx.js';
+import { Splashes } from './Nature.jsx';
+import { clearance, heightAt } from './solids.js';
 import { HomeScene, HOME_ORIGIN, homeView, homeAvatar } from './HomeScene.jsx';
 import { livePartyAt } from '../ui/events.js';
 import { MapPins } from './MapPins.jsx';
 import { StreetLayer } from './Street.jsx';
 import { GuardsLayer } from './Guards.jsx';
 import { PetsLayer } from './Pets.jsx';
+import { DailyLayer } from './DailyLayer.jsx';
 import { useStore } from '../store.js';
-import { Rain, weatherHere, gloomOf, isStorm } from './Weather.jsx';
+import { Rain } from './Weather.jsx';
 import { local, view } from '../net.js';
 
 const zoom = { value: 1, target: 1 };
@@ -84,7 +88,7 @@ function useCameraGestures(modeRef) {
       } else {
         view.lastDrag = performance.now();
         view.yaw -= dx * 0.008;
-        view.pitch = Math.max(0.35, Math.min(1.4, view.pitch + dy * 0.005));
+        view.pitch = Math.max(view.street ? -0.12 : 0.12, Math.min(1.4, view.pitch + dy * 0.005));
       }
     };
     const up = (e) => {
@@ -112,12 +116,15 @@ function CameraRig({ mode, sceneKey }) {
   // Portrait phones need a wider lens to see enough of the street.
   useEffect(() => {
     const aspect = size.width / size.height;
-    camera.fov = mode === 'overview' ? (aspect < 1 ? 62 : 45) : aspect < 1 ? 52 : 40;
+    camera.fov = mode === 'overview' ? (aspect < 1 ? 62 : 45) : aspect < 1 ? 60 : 46;
     camera.updateProjectionMatrix();
   }, [camera, size, mode]);
   const focus = useRef(new THREE.Vector3(local.x, 0, local.z));
   const t = useRef(0);
   const drive = useRef(0);
+  const street = useRef(view.street ? 1 : 0);
+  const block = useRef(1);
+  const raise = useRef(0);
   const sceneLerp = useRef({ pos: [0, 5, 10], look: [0, 1, 0] });
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -211,90 +218,57 @@ function CameraRig({ mode, sceneKey }) {
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       view.yaw += diff * Math.min(1, dt * (local.ride ? 3 : 1.6)) * k;
     }
-    const dist = map ? view.mapDist : 31 * zoom.value * (1 - k * 0.55);
-    const pitch = map ? 1.1 : view.pitch + (0.3 - view.pitch) * k;
-    const flat = Math.cos(pitch) * dist;
-    camera.position.set(focus.current.x + Math.sin(view.yaw) * flat, 1 + Math.sin(pitch) * dist, focus.current.z + Math.cos(view.yaw) * flat);
+    // Street view drops in behind your shoulder; otherwise the camera floats above the street.
+    street.current += ((view.street && !map ? 1 : 0) - street.current) * Math.min(1, dt * 4);
+    const st = street.current;
+    const base = (24 - st * 17.6) * (st > 0.5 ? Math.min(1.8, zoom.value) : zoom.value);
+    let dist = map ? view.mapDist : base * (1 - k * (0.42 - st * 0.42)) + k * st * 2.5;
+    const face = !map && useStore.getState().portrait; // portrait photo: up close, at face height
+    if (face) dist = 2.9 * Math.min(1.8, Math.max(0.6, zoom.value));
+    const wanted = map ? 1.1 : view.pitch + ((st > 0.5 ? 0.16 : 0.27) - view.pitch) * k;
+    const lookY = map ? 1 : face ? 1.4 : 1.3 + st * 0.35 + k * 0.4;
+    // Never film through a building: look over it if a higher angle clears it, else slide in front of it.
+    const aim = (p) => [Math.sin(view.yaw) * Math.cos(p), Math.sin(p), Math.cos(view.yaw) * Math.cos(p)];
+    let lift = 0, room = 1;
+    if (!map && !(heightAt(focus.current.x, focus.current.z) > lookY)) {
+      const need = Math.min(dist * 0.85, 13);
+      let best = -1;
+      for (let p = wanted; p < 1.42; p += 0.09) {
+        const free = clearance(focus.current.x, lookY, focus.current.z, ...aim(p), dist);
+        if (free > best) { best = free; lift = p - wanted; }
+        if (free >= need) break;
+      }
+      room = best / dist;
+    }
+    raise.current += (lift - raise.current) * Math.min(1, dt * 5);
+    block.current += (room - block.current) * Math.min(1, dt * (room < block.current ? 12 : 2.5));
+    const [dx, dy, dz] = aim(wanted + raise.current);
+    dist *= Math.min(1, block.current);
+    camera.position.set(focus.current.x + dx * dist, Math.max(0.35, lookY + dy * dist), focus.current.z + dz * dist);
     // Look a little ahead of the car so you see the road.
     const ahead = 4 * k;
-    camera.lookAt(focus.current.x + Math.sin(local.ry) * ahead, 1 + k * 0.8, focus.current.z + Math.cos(local.ry) * ahead);
+    camera.lookAt(focus.current.x + Math.sin(local.ry) * ahead, lookY, focus.current.z + Math.cos(local.ry) * ahead);
   });
   return null;
 }
 
-const DAY_SKY = new THREE.Color('#cfe6f7');
-const DUSK_SKY = new THREE.Color('#f6c48f');
-const NIGHT_SKY = new THREE.Color('#2c3e66');
-const STORM_SKY = new THREE.Color('#6b7785');
-
-function DayNight({ interior }) {
-  const { scene } = useThree();
-  const hemi = useRef();
-  const sun = useRef();
-  const last = useRef(-1);
-  const flashUntil = useRef(0);
-  useMemo(() => {
-    scene.background = DAY_SKY.clone();
-    scene.fog = new THREE.Fog(DAY_SKY.clone(), 220, 560);
-  }, [scene]);
-  useFrame(() => {
-    if (interior) {
-      // Indoor scenes set their own mood: fixed backdrop + dimmed world light.
-      if (interior.bg) {
-        scene.background.set(interior.bg);
-        scene.fog.color.set(interior.bg);
-      }
-      hemi.current.intensity = 1.3 * (interior.light ?? 1);
-      sun.current.intensity = 1.2 * (interior.light ?? 1);
-      last.current = -1;
-      if (interior.bg) return;
-    }
-    const { totalMin } = gameClock();
-    // Live weather: grey skies, closer fog, dimmer light; lightning flashes in storms.
-    const wx = weatherHere();
-    const gloom = gloomOf(wx?.code);
-    const t = performance.now();
-    if (isStorm(wx?.code) && t > flashUntil.current + 2500 && Math.random() < 0.004) flashUntil.current = t + 140;
-    if (t < flashUntil.current) {
-      hemi.current.intensity = 3.2;
-      scene.background.set('#c7d2fe');
-      last.current = -1;
-      return;
-    }
-    const key = totalMin * 100 + Math.round(gloom * 50);
-    if (key === last.current) return;
-    last.current = key;
-    const h = totalMin / 60;
-    // daylight 0..1 with soft dawn (5–7) and dusk (18–20)
-    const day = h < 5 || h > 20 ? 0 : h < 7 ? (h - 5) / 2 : h > 18 ? (20 - h) / 2 : 1;
-    const duskness = Math.max(0, 1 - Math.abs(h - 18.8) / 1.4) + Math.max(0, 1 - Math.abs(h - 6) / 1.2);
-    const sky = NIGHT_SKY.clone().lerp(DAY_SKY, day).lerp(DUSK_SKY, Math.min(0.55, duskness * 0.5)).lerp(STORM_SKY, gloom * 0.65);
-    scene.background.copy(sky);
-    scene.fog.color.copy(sky);
-    scene.fog.near = 220 - gloom * 150;
-    scene.fog.far = 560 - gloom * 320;
-    hemi.current.intensity = (1.0 + day * 0.6) * (1 - gloom * 0.35);
-    sun.current.intensity = (0.55 + day * 1.2) * (1 - gloom * 0.6);
-    hemi.current.color.set(day > 0.3 ? '#ffffff' : '#9fb4ff');
-    // Golden hour: a warm, low sun at dawn and dusk.
-    sun.current.color.set('#fff6e8').lerp(GOLDEN, Math.min(1, duskness));
-    setCityNight(Math.min(1, Math.max(0, 1 - day * 1.25)));
-    const ang = ((h - 6) / 12) * Math.PI;
-    sun.current.position.set(Math.cos(ang) * 80, 40 + Math.max(0, Math.sin(ang)) * 80, 40);
+/** On slower computers: if the frame rate stays low for a few seconds, draw fewer pixels. */
+function AutoResolution() {
+  const setDpr = useThree((s) => s.setDpr);
+  const m = useRef({ n: 0, t: 0, slow: 0, step: 0 });
+  useFrame((_, dt) => {
+    const s = m.current;
+    if (dt > 0.5 || s.step > 1) return; // tab was hidden, or already at the lowest
+    s.n++; s.t += dt;
+    if (s.t < 2) return;
+    s.slow = s.n / s.t < 26 ? s.slow + 1 : 0;
+    s.n = s.t = 0;
+    if (s.slow < 3) return;
+    s.slow = 0;
+    setDpr(Math.min(window.devicePixelRatio, [1.25, 0.9][s.step++]));
   });
-  return (
-    <>
-      <hemisphereLight ref={hemi} args={['#ffffff', '#8aa36b', 1.3]} />
-      <directionalLight ref={sun} position={[60, 100, 40]} intensity={1.6} />
-    </>
-  );
+  return null;
 }
-
-const GOLDEN = new THREE.Color('#ffb36b');
-
-const isPhone = () => {
-  try { return matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent); } catch { return false; }
-};
 
 /** Renders at most `fps` frames a second (with frameloop="demand"); nothing while the tab is hidden. */
 function FpsCap({ fps }) {
@@ -323,13 +297,7 @@ export default function GameScene({ mode = 'play', me, world, ads, onPlace, onPl
   const party = home ? livePartyAt(events, 'home', visitingHost || me?.id) : scene ? livePartyAt(events, scene.placeId) : null;
   // Graphics tiers. Phones on "Auto" get a lighter tier (no post-processing, capped resolution,
   // 30 fps) — full effects at 60–120 fps kept phones hot after a few minutes.
-  const tier = useMemo(() => {
-    if (quality === 'low') return 'low';
-    if (quality === 'high') return 'high';
-    const mem = navigator.deviceMemory || 4;
-    if (mem <= 2 || (navigator.hardwareConcurrency || 4) <= 4) return 'low';
-    return isPhone() ? 'phone' : 'high';
-  }, [quality]);
+  const tier = useMemo(() => tierOf(quality), [quality]);
   const lowEnd = tier === 'low';
   const phoneOpen = useStore((s) => !!s.phone); // the city is mostly hidden behind the phone
   const full = tier === 'high';
@@ -337,7 +305,7 @@ export default function GameScene({ mode = 'play', me, world, ads, onPlace, onPl
     <Canvas
       dpr={lowEnd ? [1, 1.25] : full ? [1, 2] : [1, 1.5]}
       gl={{ antialias: !lowEnd, powerPreference: full ? 'high-performance' : 'low-power', stencil: false }}
-      camera={{ fov: 40, near: 0.5, far: 900, position: [0, 60, 60] }}
+      camera={{ fov: 40, near: 0.3, far: 900, position: [0, 60, 60] }}
       shadows={lowEnd ? false : full ? 'soft' : true}
       frameloop={full ? 'always' : 'demand'}
       flat
@@ -346,7 +314,7 @@ export default function GameScene({ mode = 'play', me, world, ads, onPlace, onPl
         // In-game camera: render a fresh frame and copy it (no preserveDrawingBuffer needed).
         cameraHook.grab = () => {
           const { gl, scene, camera } = state;
-          gl.render(scene, camera);
+          if (!composerHook.render?.()) gl.render(scene, camera);
           const c = document.createElement('canvas');
           c.width = gl.domElement.width; c.height = gl.domElement.height;
           c.getContext('2d').drawImage(gl.domElement, 0, 0);
@@ -356,11 +324,12 @@ export default function GameScene({ mode = 'play', me, world, ads, onPlace, onPl
       }}
     >
       {!full && <FpsCap fps={phoneOpen ? 8 : 30} />}
+      {full && <AutoResolution />}
       <Suspense fallback={null}>
         {full && mode !== 'map' && <Effects interiorDark={!!sceneCfg?.dark} />}
-        <DayNight interior={sceneCfg ? { bg: sceneCfg.bg, light: sceneCfg.light } : null} />
+        <Sky interior={sceneCfg ? { bg: sceneCfg.bg, light: sceneCfg.light } : null} home={home} tier={tier} mapMode={mode === 'map' || mode === 'overview'} />
         <CameraRig mode={mode} sceneKey={sceneCfg ? scene.key : null} />
-        <group visible={!sceneCfg && !home}>
+        <SunShadows on={!lowEnd} visible={!sceneCfg && !home}>
         <City
           world={world}
           ads={ads}
@@ -373,20 +342,22 @@ export default function GameScene({ mode = 'play', me, world, ads, onPlace, onPl
           showLabels={mode === 'play'}
           mapMode={mode === 'map'}
           lowEnd={lowEnd}
+          grass={full && mode === 'play'}
         />
         {mode === 'play' && <Rain lowEnd={lowEnd} />}
-        </group>
+        {mode === 'play' && !lowEnd && <Splashes count={full ? 220 : 90} />}
+        </SunShadows>
         {home && me && <HomeScene me={me} />}
         {mode === 'map' && <MapPins me={me} onPlayer={onPlayer} />}
         {(mode === 'play' || mode === 'map' || home) && me && (
-          <>
+          <SunShadows on={!lowEnd && !home && !sceneCfg}>
             <LocalPlayer me={me} frozen={!!sceneCfg || home} />
             {!sceneCfg && !home && <ParkedCar me={me} />}
-            {!sceneCfg && !home && mode === 'play' && <><StreetLayer /><GuardsLayer /><PetsLayer /></>}
+            {!sceneCfg && !home && mode === 'play' && <><StreetLayer /><GuardsLayer /><PetsLayer /><DailyLayer /></>}
             <AudioDriver me={me} scene={home ? 'home' : sceneCfg ? scene.key : null} placeId={!home && sceneCfg ? scene.placeId : null} party={!!party} />
             {sceneCfg && <ActivityScene scene={scene.key} placeId={scene.placeId} me={me} myBusy={scene.busy} />}
             <RemotePlayers onPlayer={onPlayer} />
-          </>
+          </SunShadows>
         )}
       </Suspense>
     </Canvas>

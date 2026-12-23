@@ -1,23 +1,27 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   WATER, LAND_PATCHES, BRIDGES, BEACHES, ROADS, PLACES, PLOTS, BILLBOARDS, DISTRICTS, WORLD_SIZE,
   isWater, onRoad, buildingById, fmtShort, randomAppearance, AD_ROTATE_SECONDS, CITIES,
   cityAt, LANDMARKS,
 } from '@shared/world.js';
 import { mat, geo, emojiTexture, labelTexture, bubbleTexture, windowTexture, adTexture, mapLabelTexture, surfaceMat, tiledPlane, plasterMat } from './textures.js';
-import { Vehicle, Boat, Plane, Car } from './Vehicle.jsx';
+import { Vehicle, Boat, Plane, Car, BodaRider, Headlights } from './Vehicle.jsx';
 import { Avatar } from './Avatar.jsx';
 import { DetailedDistricts, zoneOf, ZONES, districtGlass, facadeBox, districtMat } from './Districts.jsx';
-import { houseMat, towerGlowMat, fluffyCrown, Streets, RoofTanks, LedScreens, StreetNames, shopGlassMat, neonMat } from './CityDecor.jsx';
+import { houseMat, towerGlowMat, Streets, RoofTanks, LedScreens, StreetNames, shopGlassMat, neonMat, track, cityNight } from './CityDecor.jsx';
 import { L, loc } from '../i18n.js';
 import { trafficCars, local } from '../net.js';
 import { useStore } from '../store.js';
+import { lit, weather } from './gfx.js';
+import { oceanMat, Trees, Grass, Plant } from './Nature.jsx';
+import { SunShadows } from './Sky.jsx';
+import { setSolids, solidBox, heightAt } from './solids.js';
 
 const GRASS = '#c7dca6';
 const PAD = '#eceee6';
-const WATER_C = '#58b4e3';
 const SAND = '#f3e3b5';
 
 function rng(seed) {
@@ -45,7 +49,7 @@ const RESERVED = [
 const isReserved = (x, z, pad = 0) => RESERVED.some((r) => x >= r.x1 - pad && x <= r.x2 + pad && z >= r.z1 - pad && z <= r.z2 + pad);
 
 // ------------------------------------------------------------ terrain
-function Terrain({ onGround }) {
+function Terrain({ onGround, mapMode }) {
   const handle = (e) => {
     if (e.delta > 10) return;
     e.stopPropagation();
@@ -55,12 +59,12 @@ function Terrain({ onGround }) {
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} geometry={tiledPlane(WORLD_SIZE + 200, WORLD_SIZE + 200, 10)} material={surfaceMat('grass', GRASS)} onClick={handle} />
       {WATER.map((w) => (
-        <mesh key={w.id} rotation={[-Math.PI / 2, 0, 0]} position={[(w.x1 + w.x2) / 2, 0.03, (w.z1 + w.z2) / 2]} material={mat(WATER_C)} onClick={handle}>
+        <mesh key={w.id} rotation={[-Math.PI / 2, 0, 0]} position={[(w.x1 + w.x2) / 2, 0.03, (w.z1 + w.z2) / 2]} material={oceanMat('dar')} onClick={handle}>
           <planeGeometry args={[w.x2 - w.x1, w.z2 - w.z1]} />
         </mesh>
       ))}
       {/* beyond the world edge: ocean everywhere east */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[260, 0.02, 0]} material={mat(WATER_C)}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[260, 0.02, 0]} material={oceanMat('dar')}>
         <planeGeometry args={[200, 600]} />
       </mesh>
       {LAND_PATCHES.map((l) => (
@@ -82,7 +86,7 @@ function Terrain({ onGround }) {
           ))}
         </group>
       ))}
-      <WaterText />
+      {mapMode && <WaterText />}
     </group>
   );
 }
@@ -107,7 +111,6 @@ function WaterText() {
 }
 
 // ---------------------------------------------------- other cities
-const SEA = '#3aa7d9';
 /** Ground, sea, beaches, buildings and landmarks for Zanzibar and Arusha. */
 const CityGround = memo(function CityGround({ city, onGround }) {
   const [cx, cz] = city.center;
@@ -121,7 +124,7 @@ const CityGround = memo(function CityGround({ city, onGround }) {
   return (
     <group>
       {city.land && (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[cx, 0.01, cz]} material={mat(SEA)}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[cx, 0.01, cz]} material={oceanMat(city.id)}>
           <planeGeometry args={[h * 2 + 400, h * 2 + 400]} />
         </mesh>
       )}
@@ -204,16 +207,15 @@ const CityFiller = memo(function CityFiller({ city }) {
   const houses = useMemo(() => data.houses.filter((h) => !zoneOf(h.x, h.z)), [data]);
   const stone = useMemo(() => (city.id === 'znz' ? zoneLots(['stonetown']) : []), [city.id]);
   const acacia = city.id === 'aru';
+  useMemo(() => setSolids(city.id, [...houseBoxes(houses), ...lotBoxes(stone)]), [city.id, houses, stone]);
   return (
     <group>
       <Instanced items={houses} geometry={unitBox} material={houseMat} transform={(h) => ({ pos: [h.x, 0, h.z], scale: [h.w, h.h, h.d], color: h.c })} />
       <Instanced items={houses} geometry={unitBox} material={roofMat} transform={(h) => ({ pos: [h.x, h.h, h.z], scale: [h.w + 0.4, 0.35, h.d + 0.4], color: h.shed ? ['#1d4ed8', '#15803d', '#b91c1c', '#64748b'][Math.abs(Math.round(h.x + h.z)) % 4] : city.id === 'znz' ? '#b45309' : '#9ca3af' })} />
       <RoofTanks houses={houses} />
       {stone.length > 0 && <DetailedDistricts items={stone} faceOf={faceOf} />}
-      <Instanced items={trees} geometry={trunkGeo} material={mat('#7c5a3a')} transform={([x, z, s]) => ({ pos: [x, 0, z], scale: [s, (acacia ? 2.4 : 1.6) * s, s] })} />
-      <Instanced items={trees} geometry={acacia ? crownGeo : fluffyCrown} material={mat(acacia ? '#4d7c0f' : '#3f9b4a')} transform={([x, z, s]) => ({ pos: [x, (acacia ? 3.6 : 2.2) * s, z], scale: acacia ? [2.4 * s, 0.5 * s, 2.4 * s] : [1.5 * s, 1.4 * s, 1.5 * s] })} />
-      <Instanced items={palms} geometry={trunkGeo} material={mat('#9a7b4f')} transform={([x, z, s]) => ({ pos: [x, 0, z], scale: [s * 0.8, 4.5 * s, s * 0.8] })} />
-      <Instanced items={palms} geometry={palmLeafGeo} material={mat('#2f9e57')} transform={([x, z, s]) => ({ pos: [x, 4.6 * s, z], scale: [s, s, s], rot: x })} />
+      <Trees items={trees} kind={acacia ? 'acacia' : 'mango'} />
+      <Trees items={palms} kind="palm" />
     </group>
   );
 });
@@ -243,6 +245,8 @@ function Roads({ onGround }) {
   );
 }
 
+const dashMats = new Map();
+const dashMat = (t) => dashMats.get(t) || (dashMats.set(t, weather(lit({ map: t, transparent: true, opacity: 0.8, depthWrite: false }), 'tarmac')), dashMats.get(t));
 const dashCache = new Map();
 function RoadLine({ cx, cz, len, horiz }) {
   const tex = useMemo(() => {
@@ -255,6 +259,7 @@ function RoadLine({ cx, cz, len, horiz }) {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, 34, 4);
     const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = THREE.RepeatWrapping;
     t.repeat.set(n, 1);
     dashCache.set(n, t);
@@ -263,7 +268,7 @@ function RoadLine({ cx, cz, len, horiz }) {
   return (
     <mesh position={[cx, 0.1, cz]} rotation={[-Math.PI / 2, 0, horiz ? 0 : Math.PI / 2]}>
       <planeGeometry args={[len, 0.25]} />
-      <meshBasicMaterial map={tex} transparent opacity={0.85} depthWrite={false} />
+      <primitive object={dashMat(tex)} attach="material" />
     </mesh>
   );
 }
@@ -338,12 +343,10 @@ const NEON_CYAN = new THREE.MeshBasicMaterial({ color: '#22d3ee' });
 const unitBox = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
 const whiteMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
 const towerMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
-const roofMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+const roofMat = weather(lit({ color: '#ffffff', roughness: 0.7 }), 'roof');
 // Four-sided hip roof (the classic Dar iron-sheet roof), base at y=0, apex at y=1.
-const hipRoofGeo = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4).translate(0, 0.5, 0);
-const trunkGeo = new THREE.CylinderGeometry(0.18, 0.25, 1, 6).translate(0, 0.5, 0);
-const crownGeo = new THREE.IcosahedronGeometry(1, 0);
-const palmLeafGeo = new THREE.ConeGeometry(1.8, 0.8, 7).translate(0, -0.2, 0);
+const hipRoofGeo = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4).toNonIndexed().rotateY(Math.PI / 4).translate(0, 0.5, 0);
+hipRoofGeo.computeVertexNormals(); // flat faces, so the iron sheets' ridges run straight
 
 // ------------------------------------------------------- painted wall ads
 // Hand-painted adverts on walls facing the main roads, Tinga-Tinga style (all brands made up).
@@ -385,7 +388,7 @@ function muralMat(i) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  const m = new THREE.MeshLambertMaterial({ map: tex });
+  const m = weather(lit({ map: tex, roughness: 0.8 }), 'wall');
   muralCache.set(i, m);
   return m;
 }
@@ -435,8 +438,8 @@ function RouteBoard({ i }) {
   const m = routeMat(i);
   return (
     <group>
-      <mesh geometry={muralGeo} material={m} position={[0, 2.45, 0]} rotation={[0, Math.PI / 2, 0]} scale={[4.6, 0.55, 1]} />
-      <mesh geometry={geo('box', 0.08, 0.3, 4.4)} material={mat('#111827')} position={[0, 2.2, 0]} />
+      <mesh geometry={muralGeo} material={m} position={[0, 2.58, 0]} rotation={[0, Math.PI / 2, 0]} scale={[4.2, 0.5, 1]} />
+      <mesh geometry={geo('box', 0.08, 0.3, 4.4)} material={mat('#111827')} position={[0, 2.29, 0]} />
     </group>
   );
 }
@@ -480,6 +483,14 @@ function faceOf(x, z) {
   return best.horiz ? (best.dd > 0 ? 0 : Math.PI) : best.dd > 0 ? Math.PI / 2 : -Math.PI / 2;
 }
 
+/** Tell the camera and the player's feet where these buildings are. */
+const lotBoxes = (lots) => lots.map((b) => { const side = Math.abs(Math.sin(faceOf(b.x, b.z))) > 0.5; return solidBox(b.x, b.z, side ? b.d : b.w, side ? b.w : b.d, b.tower ? b.h : 7); });
+const houseBoxes = (list) => list.map((b) => solidBox(b.x, b.z, b.w, b.d, b.h + (b.pitched ? Math.max(1.1, Math.min(b.w, b.d) * 0.36) : 0.4)));
+const OPEN_AIR = new Set(['beach', 'ferry', 'market', 'gesti', 'waterpark', 'golf', 'slipway', 'stage', 'karting', 'port', 'yard', 'farm', 'forest', 'safari', 'mountain', 'stadium', 'monument', 'grill', 'terminal', 'airport']);
+// Landmark places only steer the camera: people walk up to (and into) them.
+setSolids('landmarks', LANDMARKS.filter((l) => l.size).map((l) => ({ ...solidBox(l.pos[0], l.pos[1], l.size[0] * 0.8, l.size[1] * 0.8, l.kind === 'statue' ? 4 : 18), soft: true })));
+setSolids('places', PLACES.filter((p) => !OPEN_AIR.has(p.type)).map((p) => ({ ...solidBox(p.pos[0], p.pos[1], p.size[0] * 0.86, p.size[1] * 0.86, p.h), soft: true })));
+
 const Filler = memo(function Filler() {
   const all = useFiller();
   const { trees, palms } = all;
@@ -487,6 +498,7 @@ const Filler = memo(function Filler() {
   const houses = useMemo(() => all.houses.filter((h) => !zoneOf(h.x, h.z)), [all]);
   const towers = useMemo(() => all.towers.filter((h) => !zoneOf(h.x, h.z)), [all]);
   const detailed = useMemo(() => zoneLots(['kariakoo', 'posta', 'masaki', 'sinza', 'mlimani', 'kigamboni']), []);
+  useMemo(() => setSolids('dar', [...houseBoxes(houses), ...houseBoxes(towers), ...lotBoxes(detailed)]), [houses, towers, detailed]);
   const flat = useMemo(() => houses.filter((h) => !h.pitched), [houses]);
   const pitched = useMemo(() => houses.filter((h) => h.pitched), [houses]);
   return (
@@ -500,10 +512,8 @@ const Filler = memo(function Filler() {
       <Instanced items={towers} geometry={unitBox} material={towerGlowMat} transform={(h) => ({ pos: [h.x, 0, h.z], scale: [h.w, h.h, h.d], color: h.c })} />
       <Instanced items={towers} geometry={unitBox} material={roofMat} transform={(h) => ({ pos: [h.x, h.h, h.z], scale: [h.w + 0.3, 0.5, h.d + 0.3], color: '#64748b' })} />
       <LedScreens towers={towers} />
-      <Instanced items={trees} geometry={trunkGeo} material={mat('#7c5a3a')} transform={([x, z, s]) => ({ pos: [x, 0, z], scale: [s, 1.6 * s, s] })} />
-      <Instanced items={trees} geometry={fluffyCrown} material={mat('#3f9b4a')} transform={([x, z, s]) => ({ pos: [x, 2.4 * s, z], scale: [1.45 * s, 1.35 * s, 1.45 * s] })} />
-      <Instanced items={palms} geometry={trunkGeo} material={mat('#9a7b4f')} transform={([x, z, s]) => ({ pos: [x, 0, z], scale: [s * 0.8, 4.5 * s, s * 0.8] })} />
-      <Instanced items={palms} geometry={palmLeafGeo} material={mat('#2f9e57')} transform={([x, z, s]) => ({ pos: [x, 4.6 * s, z], scale: [s, s, s], rot: x })} />
+      <Trees items={trees} kind="mango" />
+      <Trees items={palms} kind="palm" />
     </group>
   );
 });
@@ -515,9 +525,21 @@ function Sign({ text, w, y, z, bg = '#ffffff', fg = '#111827' }) {
   return (
     <mesh position={[0, y, z]}>
       <planeGeometry args={[h * aspect, h]} />
-      <meshBasicMaterial map={texture} transparent />
+      <primitive object={signMat(texture)} attach="material" />
     </mesh>
   );
+}
+// Painted signs are bright by day and only softly lit at night.
+const signMats = new Map();
+const SIGN_DAY = new THREE.Color('#ffffff');
+const SIGN_NIGHT = new THREE.Color('#a39c90');
+function signMat(texture) {
+  if (!signMats.has(texture)) {
+    const m = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
+    m.color.copy(SIGN_DAY).lerp(SIGN_NIGHT, cityNight.v);
+    signMats.set(texture, track(m, 'color', 1, { day: SIGN_DAY, night: SIGN_NIGHT }));
+  }
+  return signMats.get(texture);
 }
 
 function Box({ w, h, d, color, y = 0, x = 0, z = 0, m }) {
@@ -581,16 +603,40 @@ const CROWD_SPOTS = [
   { id: 'forodhani', n: 35, pad: 5 },
   { id: 'maasai', n: 35, pad: 5 },
 ];
-const CLOTHES = ['#ef4444', '#f59e0b', '#16a34a', '#2563eb', '#db2777', '#7c3aed', '#f8fafc', '#111827', '#0ea5e9', '#facc15', '#ea580c', '#14b8a6'];
+const CLOTHES = ['#a63a34', '#b98a3e', '#4c7a55', '#3b5f96', '#a34a6f', '#5f4a86', '#d9d6cf', '#2a2d33', '#5b8fa8', '#c9b45a', '#b2653a', '#4f8580', '#8a8f96', '#e2dccf'];
 const SKINS = ['#3b2219', '#4a2c20', '#5c3826', '#704532', '#8a5a3c'];
-const crowdBody = new THREE.CapsuleGeometry(0.26, 0.75, 3, 7).translate(0, 0.65, 0);
-const crowdHead = new THREE.SphereGeometry(0.2, 8, 6).translate(0, 1.42, 0);
-const crowdBodyMat = new THREE.MeshLambertMaterial();
-const crowdHeadMat = new THREE.MeshLambertMaterial();
+// Three instanced parts: clothes (torso + sleeves), skin (head, neck, forearms) and darks (trousers, shoes, hair).
+const crowdBody = mergeGeometries([
+  new THREE.CapsuleGeometry(0.17, 0.36, 4, 10).scale(1.15, 1, 0.78).translate(0, 1.13, 0),
+  ...[-1, 1].map((s) => new THREE.CapsuleGeometry(0.062, 0.2, 3, 6).rotateZ(s * 0.2).translate(s * 0.235, 1.22, 0)),
+]);
+const crowdHead = mergeGeometries([
+  new THREE.SphereGeometry(0.112, 12, 10).scale(0.92, 1.18, 1).translate(0, 1.66, 0.01),
+  new THREE.CylinderGeometry(0.05, 0.06, 0.12, 8).translate(0, 1.5, 0),
+  ...[-1, 1].map((s) => new THREE.CapsuleGeometry(0.04, 0.24, 3, 6).rotateX(-0.45).translate(s * 0.27, 0.98, 0.07)),
+]);
+const crowdDark = mergeGeometries([
+  ...[-1, 1].map((s) => new THREE.CapsuleGeometry(0.082, 0.62, 3, 7).translate(s * 0.095, 0.45, 0)),
+  ...[-1, 1].map((s) => new THREE.SphereGeometry(0.08, 7, 5).scale(0.8, 0.6, 1.6).translate(s * 0.095, 0.05, 0.05)),
+  new THREE.SphereGeometry(0.119, 12, 8, 0, 6.3, 0, 1.45).scale(0.95, 1.18, 1.02).translate(0, 1.675, -0.012),
+]);
+// Women in long kanga wraps with a headscarf: the skirt and scarf take the clothes colour.
+const crowdWrap = mergeGeometries([
+  crowdBody,
+  new THREE.CylinderGeometry(0.17, 0.25, 0.86, 12, 1).translate(0, 0.5, 0),
+  new THREE.SphereGeometry(0.128, 12, 9, 0, 6.3, 0, 1.75).scale(0.96, 1.16, 1.04).translate(0, 1.67, -0.02),
+]);
+const crowdFeet = mergeGeometries([-1, 1].map((s) => new THREE.SphereGeometry(0.075, 7, 5).scale(0.8, 0.6, 1.6).translate(s * 0.09, 0.05, 0.06)));
+const crowdBodyMat = lit({ roughness: 0.9 });
+const crowdHeadMat = lit({ roughness: 0.55 });
+const DARKS = ['#1c2433', '#23201d', '#2b3648', '#3b2f26', '#141414', '#33373d'];
 function Crowds() {
-  const body = useRef();
-  const head = useRef();
-  const people = useMemo(() => {
+  const people = useCrowd();
+  const [men, women] = useMemo(() => [people.filter((_, i) => i % 5 > 1), people.filter((_, i) => i % 5 <= 1)], [people]);
+  return <><Crowd people={men} cloth={crowdBody} darks={crowdDark} /><Crowd people={women} cloth={crowdWrap} darks={crowdFeet} /></>;
+}
+function useCrowd() {
+  return useMemo(() => {
     const r = rng(2024);
     const out = [];
     for (const { id, n, pad } of CROWD_SPOTS) {
@@ -612,12 +658,19 @@ function Crowds() {
     }
     return out;
   }, []);
+}
+function Crowd({ people, cloth, darks }) {
+  const body = useRef();
+  const head = useRef();
+  const dark = useRef();
   useLayoutEffect(() => {
     const col = new THREE.Color();
     people.forEach((pp, i) => {
       body.current.setColorAt(i, col.set(pp.c));
       head.current.setColorAt(i, col.set(pp.k));
+      dark.current.setColorAt(i, col.set(DARKS[i % DARKS.length]));
     });
+    dark.current.instanceColor.needsUpdate = true;
     body.current.instanceColor.needsUpdate = true;
     head.current.instanceColor.needsUpdate = true;
   }, [people]);
@@ -636,14 +689,17 @@ function Crowds() {
       m.compose(v, q, sc);
       body.current.setMatrixAt(i, m);
       head.current.setMatrixAt(i, m);
+      dark.current.setMatrixAt(i, m);
     });
+    dark.current.instanceMatrix.needsUpdate = true;
     body.current.instanceMatrix.needsUpdate = true;
     head.current.instanceMatrix.needsUpdate = true;
   });
   return (
     <group>
-      <instancedMesh ref={body} args={[crowdBody, crowdBodyMat, people.length]} frustumCulled={false} />
+      <instancedMesh ref={body} args={[cloth, crowdBodyMat, people.length]} frustumCulled={false} />
       <instancedMesh ref={head} args={[crowdHead, crowdHeadMat, people.length]} frustumCulled={false} />
+      <instancedMesh ref={dark} args={[darks, crowdBodyMat, people.length]} frustumCulled={false} />
     </group>
   );
 }
@@ -1110,6 +1166,36 @@ function PlaceModel({ place, owner }) {
   }
 }
 
+// Which offices still have the lights on: one lit pattern per 4×4 block of windows.
+let lightsTex = null;
+function towerLights() {
+  if (lightsTex) return lightsTex;
+  const src = windowTexture().image;
+  const c = document.createElement('canvas');
+  c.width = src.width * 4; c.height = src.height * 4;
+  const x = c.getContext('2d');
+  const r = rng(99);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+    x.drawImage(src, i * src.width, j * src.height);
+    x.globalCompositeOperation = 'source-over';
+  }
+  // Keep only the dark panes of the day texture, then switch some of them off.
+  const d = x.getImageData(0, 0, c.width, c.height);
+  const on = Array.from({ length: 256 }, () => r() < 0.42);
+  for (let p = 0; p < d.data.length; p += 4) {
+    const px = (p / 4) % c.width, py = Math.floor(p / 4 / c.width);
+    const cell = Math.floor(px / (c.width / 16)) + Math.floor(py / (c.height / 16)) * 16;
+    const pane = d.data[p] < 190 && on[cell];
+    d.data[p] = pane ? 255 : 0; d.data[p + 1] = pane ? 236 : 0; d.data[p + 2] = pane ? 190 : 0;
+  }
+  x.putImageData(d, 0, 0);
+  lightsTex = new THREE.CanvasTexture(c);
+  lightsTex.colorSpace = THREE.SRGBColorSpace;
+  lightsTex.wrapS = lightsTex.wrapT = THREE.RepeatWrapping;
+  lightsTex.repeat.set(3 / 4, 8 / 4);
+  return lightsTex;
+}
+const glowTrack = (m, base) => { track(m, 'emissive', base); m.emissiveIntensity = base * cityNight.v; };
 const facadeCache = new Map();
 function towerFacade(color) {
   if (facadeCache.has(color)) return facadeCache.get(color);
@@ -1117,7 +1203,8 @@ function towerFacade(color) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(3, 8);
   t.needsUpdate = true;
-  const m = new THREE.MeshLambertMaterial({ color, map: t });
+  const m = weather(lit({ color, map: t, roughness: 0.35, metalness: 0.15, emissive: new THREE.Color('#ffe2a8'), emissiveMap: towerLights(), emissiveIntensity: 0 }), 'glass');
+  glowTrack(m, 0.9);
   facadeCache.set(color, m);
   return m;
 }
@@ -1126,12 +1213,39 @@ function towerFacade(color) {
  * Map icon: a constant on-screen size (like a map pin) at any zoom.
  * `scale` is the old world size; it maps to a fraction of the screen height.
  */
+// Floating icons only show near you while you play, so the skyline stays clean; the map shows them all.
+const markers = new Set();
+const markerAt = new THREE.Vector3();
+function MarkerFade({ off }) {
+  const acc = useRef(1);
+  useFrame((_, dt) => {
+    acc.current += dt;
+    if (acc.current < 0.25) return;
+    acc.current = 0;
+    for (const g of markers) {
+      g.getWorldPosition(markerAt);
+      const d = Math.hypot(markerAt.x - local.x, markerAt.z - local.z);
+      g.visible = off || d < g.userData.near;
+    }
+  });
+  return null;
+}
+const nearMarker = (near) => (g) => {
+  if (!g) return undefined;
+  g.userData.near = near;
+  markers.add(g);
+  return () => markers.delete(g);
+};
+
 export function Marker({ emoji, y, scale = 3.2, label, onClick, ring, pill, tone }) {
   // Map view: a dark icon badge + outlined name, coloured by what kind of place it is.
   const pillTex = useMemo(() => (pill && label ? mapLabelTexture(label, emoji, tone || '#ffffff') : null), [pill, label, emoji, tone]);
   // Map markers keep their disc: bare emojis are too small to spot over buildings on a phone.
   const tex = useMemo(() => emojiTexture(emoji, { ring }), [emoji, ring]);
   const lab = useMemo(() => (label && !pill ? labelTexture(label, { size: 60, bold: 700 }) : null), [label, pill]);
+  // React 18 calls the ref with null on unmount, so clean up in an effect.
+  const markRef = useRef();
+  useEffect(() => nearMarker(scale > 3 ? 62 : 34)(markRef.current), [scale, pill]);
   if (pillTex) {
     const ph = 0.036;
     return (
@@ -1142,10 +1256,10 @@ export function Marker({ emoji, y, scale = 3.2, label, onClick, ring, pill, tone
       </group>
     );
   }
-  const s = scale * 0.016;
-  const lh = 0.022;
+  const s = scale * 0.0115;
+  const lh = 0.018;
   return (
-    <group position={[0, y, 0]}>
+    <group ref={markRef} position={[0, y, 0]}>
       <sprite scale={[s, s, 1]} onClick={onClick} renderOrder={5}>
         <spriteMaterial map={tex} depthWrite={false} sizeAttenuation={false} />
       </sprite>
@@ -1179,7 +1293,7 @@ const Places = memo(function Places({ onPlace, businesses, showLabels, mapMode }
     return (
       <group key={p.id} position={[p.pos[0], 0, p.pos[1]]}>
         {p.type !== 'beach' && p.type !== 'ferry' && (
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.09, 0]} material={mat(PAD)}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.09, 0]} material={surfaceMat('paving', PAD)}>
             <planeGeometry args={[w + 5, d + 5]} />
           </mesh>
         )}
@@ -1196,7 +1310,7 @@ const Places = memo(function Places({ onPlace, businesses, showLabels, mapMode }
 // --------------------------------------------------------------- gyms
 // Hollow building with a clear glass front so you can see people training inside.
 const GYM_GLASS = new THREE.MeshPhongMaterial({ color: '#cfe8ff', transparent: true, opacity: 0.18, shininess: 140, specular: new THREE.Color('#ffffff'), depthWrite: false });
-const GYM_FLOOR = new THREE.MeshLambertMaterial({ color: '#94a3b8' });
+const GYM_FLOOR = lit({ color: '#94a3b8', roughness: 0.4 });
 const GYM_LIGHT = new THREE.MeshBasicMaterial({ color: '#fff7d6', toneMapped: false });
 const GYM_LIFT = { current: { mode: 'lift' } };
 const GYM_RUN = { current: { moving: true, mode: 'run', speed: 1.2 } };
@@ -1291,14 +1405,7 @@ function SignBoard({ text, y, z, w = 3, bg = '#111827', fg = '#ffffff' }) {
     </mesh>
   );
 }
-function Palm({ x, z, h = 4 }) {
-  return (
-    <group position={[x, 0, z]}>
-      <mesh geometry={geo('cyl', 0.12, 0.18, h, 6)} material={mat('#9a7b4f')} position={[0, h / 2, 0]} rotation={[0, 0, 0.1]} />
-      <mesh geometry={geo('cone', 1.4, 0.6, 7)} material={mat('#2f9e57')} position={[0.2, h, 0]} />
-    </group>
-  );
-}
+const Palm = ({ x, z, h = 4 }) => <Plant x={x} z={z} size={h / 5.2} />;
 function Farm({ size, color }) {
   const half = size / 2;
   return (
@@ -1632,6 +1739,10 @@ function House({ b, size, up = {} }) {
 }
 
 const Plots = memo(function Plots({ plots, onPlot, myUsername }) {
+  useEffect(() => setSolids('plots', PLOTS.flatMap((p) => {
+    const b = plots?.[p.id]?.building && buildingById[plots[p.id].building];
+    return b ? [{ ...solidBox(p.pos[0], p.pos[1], p.size * 0.62, p.size * 0.62, Math.max(1, b.floors) * 2.6 + 1), soft: true }] : [];
+  })), [plots]);
   return PLOTS.map((p) => {
     const st = plots?.[p.id];
     const b = st?.building && buildingById[st.building];
@@ -1782,6 +1893,8 @@ function Traffic({ cityId = 'dar', lowEnd = false }) {
     <group key={`${cityId}-${i}`} ref={(el) => (refs.current[i] = el)}>
       <Vehicle lite kind={s.kind} color={s.color} body={s.kind === 'car' ? (i % 3 === 0 ? 'sedan' : 'hatch') : s.kind === 'suv' && i % 2 ? 'suv-big' : undefined} />
       {s.kind === 'bus' && <RouteBoard i={i} />}
+      {s.kind === 'moto' && <BodaRider i={i} />}
+      <Headlights kind={s.kind} />
     </group>
   ));
 }
@@ -2093,18 +2206,23 @@ function Districts() {
   return DISTRICTS.map((d) => <FlatText key={d.id} text={d.name.toUpperCase()} pos={[d.pos[0], d.pos[1] + 12]} size={3.2} color="rgba(55,65,81,.35)" />);
 }
 
-export function City({ world, ads, onPlace, onPlot, onBillboard, onGround, myUsername, walkers = 10, showLabels = true, mapMode = false, lowEnd = false }) {
+/** Grass keeps off roads, pavements, water, buildings, forecourts and plots. */
+const noGrass = (x, z) => onRoad(x, z, 2.6) || isWater(x, z) || heightAt(x, z, 0.3) > 0 || isReserved(x, z, -1.5);
+
+export function City({ world, ads, onPlace, onPlot, onBillboard, onGround, myUsername, walkers = 10, showLabels = true, mapMode = false, lowEnd = false, grass = false }) {
   const cityId = useCityId();
   return (
     <group>
-      <Terrain onGround={onGround} />
+      <Terrain onGround={onGround} mapMode={mapMode} />
+      <MarkerFade off={mapMode} />
       {CITIES.filter((c) => c.id !== 'dar').map((c) => <CityGround key={c.id} city={c} onGround={onGround} />)}
       <Roads onGround={onGround} />
       <Streets lowEnd={lowEnd} />
       {mapMode && <StreetNames />}
       <Filler />
       <Murals />
-      <Districts />
+      {mapMode && <Districts />}
+      {grass && <Grass blocked={noGrass} />}
       <Places onPlace={onPlace} businesses={world?.businesses} showLabels={showLabels} mapMode={mapMode} />
       <Plots plots={world?.plots} onPlot={onPlot} myUsername={myUsername} />
       <Billboards ads={ads} onBillboard={onBillboard} big={mapMode} />

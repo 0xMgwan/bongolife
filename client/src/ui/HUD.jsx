@@ -33,6 +33,7 @@ import { ShowroomPanel } from './ShowroomPanel.jsx';
 import { startBuild } from './BuildBar.jsx';
 import { MentionText, MentionSuggest } from './Mentions.jsx';
 import { StreetHUD } from './StreetHUD.jsx';
+import { DailyHUD } from './DailyHUD.jsx';
 import { HomePicker, goHome } from './HomePicker.jsx';
 import { InvitePicker, BlockInviteModal } from './InvitePicker.jsx';
 import { NewsTicker } from './apps/Habari.jsx';
@@ -895,6 +896,21 @@ function ChatDock() {
   );
 }
 
+/** Switch between the floating camera and an over-the-shoulder walk at street level. */
+function StreetViewButton() {
+  const [on, setOn] = useState(view.street);
+  const flip = () => {
+    view.street = !on;
+    view.pitch = on ? 0.58 : 0.14;
+    if (!on) view.yaw = local.ry + Math.PI;
+    setZoom(1);
+    setOn(!on);
+    try { localStorage.setItem('bl_street', on ? '0' : '1'); } catch {}
+    sfx('click');
+  };
+  return <button className={on ? 'on' : ''} onClick={flip} aria-label={L('Mtazamo wa mtaani', 'Street view')} title={L('Mtazamo wa mtaani', 'Street view')}>👁️</button>;
+}
+
 export function HUD() {
   const me = useStore((s) => s.me);
   const world = useStore((s) => s.world);
@@ -938,6 +954,7 @@ export function HUD() {
       <WatchInvite />
       <LuxInvite />
       <StreetHUD />
+      <DailyHUD />
       <HomePicker />
       <InvitePicker />
       <BlockInviteModal />
@@ -955,6 +972,14 @@ export function HUD() {
           ...(me.dailyReady ? [{
             key: 'daily', tone: 'green', onClick: () => useStore.getState().openPhone('zawadi'),
             text: L('🎁 Zawadi yako ya leo iko tayari — gusa kuchukua!', "🎁 Today's reward is ready — tap to claim!"),
+          }] : []),
+          ...(me.huntReady && town && !scene ? [{
+            key: 'hunt', tone: 'amber', onClick: () => useStore.getState().openPhone('hazina'),
+            text: L('🗺️ Hazina ya Leo: masanduku matatu yamefichwa Dar. Utayapata?', '🗺️ Today’s treasure: three chests are hidden in Dar. Can you find them?'),
+          }] : []),
+          ...(me.raceReady && town && !scene ? [{
+            key: 'race', tone: 'green', onClick: () => useStore.getState().openPhone('mbio'),
+            text: L('🏁 Mbio za Leo: njia mpya ya leo — shindana na mizuka!', "🏁 Today's race: a new course — run against the ghosts!"),
           }] : []),
           ...(world?.event && town && !scene ? [{ key: 'event', tone: 'green', text: loc(world.event, 'text') }] : []),
           ...(announcement ? [{ key: 'announce', tone: 'amber', text: `📣 ${loc(announcement, 'text')}` }] : []),
@@ -978,7 +1003,8 @@ export function HUD() {
       {town && !riding && <HeadingBanner me={me} />}
       {!shop && (
         <div className="side">
-          <button onClick={() => { Object.assign(view, { yaw: 0, pitch: 1.0, homeYaw: 0.75, homePitch: 0.55, homeDist: 9 }); sfx('click'); }} aria-label={L('Rudisha kamera', 'Reset camera')}>🧭</button>
+          {town && <StreetViewButton />}
+          <button onClick={() => { Object.assign(view, { yaw: 0, pitch: view.street ? 0.14 : 0.58, homeYaw: 0.75, homePitch: 0.55, homeDist: 9 }); sfx('click'); }} aria-label={L('Rudisha kamera', 'Reset camera')}>🧭</button>
           <button onClick={() => openCamera(scene?.placeId ? loc(placeById[scene.placeId]) : null)} aria-label={L('Kamera', 'Camera')}>📷</button>
           {town && (
             <button key={`chat-${me.unread || 0}`} onClick={() => (chatOpen ? useStore.setState({ chatOpen: false }) : openChat())} className={`${chatOpen ? 'on' : ''} ${me.unread > 0 ? 'has-unread' : ''}`} aria-label="Chat">

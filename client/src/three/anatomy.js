@@ -203,6 +203,11 @@ export function upperArmGeo(woman, build = 'avg') {
   const k = (woman ? 0.86 : 1) * (BUILD[build] || BUILD.avg).limb;
   return limb(`ua${woman}${build}`, [[0.001, 0.035], [0.05 * k, 0.02], [0.064 * k, -0.02], [0.062 * k, -0.08], [0.057 * k, -0.15], [0.05 * k, -0.24], [0.045 * k, -0.3], [0.001, -0.32]], { front: woman ? 0 : 0.008 * k, frontY: -0.12 });
 }
+/** A T-shirt sleeve: a little looser than the arm, ending in a cuff above the elbow. */
+export function sleeveGeo(woman, build = 'avg') {
+  const k = (woman ? 0.86 : 1) * (BUILD[build] || BUILD.avg).limb;
+  return limb(`sl${woman}${build}`, [[0.001, 0.045], [0.056 * k, 0.03], [0.073 * k, -0.02], [0.073 * k, -0.08], [0.07 * k, -0.15], [0.068 * k, -0.155], [0.058 * k, -0.15]], { front: woman ? 0 : 0.008 * k, frontY: -0.12 });
+}
 export function foreArmGeo(woman, build = 'avg') {
   const k = (woman ? 0.86 : 1) * (BUILD[build] || BUILD.avg).limb;
   return limb(`fa${woman}${build}`, [[0.001, 0.02], [0.044 * k, 0.005], [0.048 * k, -0.05], [0.042 * k, -0.13], [0.033 * k, -0.22], [0.029 * k, -0.26], [0.001, -0.275]]);

@@ -4,6 +4,7 @@ import { db, getUser, addMoney, GameError, now } from './db.js';
 import { HARAMBEE, HARAMBEE_PROJECTS, CITIES, cityById } from '../../shared/world.js';
 import { broadcast } from './presence.js';
 import * as news from './news.js';
+import * as league from './league.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS harambee (
   city TEXT NOT NULL, round INTEGER NOT NULL, project TEXT NOT NULL, goal INTEGER NOT NULL,
@@ -82,6 +83,7 @@ export const donate = db.transaction((uid, city, amountIn) => {
   addMoney(uid, -give, 'gift', `🤝 Harambee: ${p.name[0]}`);
   q.gift.run(uid, city, row.round, give, now());
   q.raise.run(give, city, row.round);
+  league.award(uid, 'harambee');
   const u = getUser(uid);
   let completed = false;
   if (row.raised + give >= row.goal && q.done.run(now(), city, row.round).changes) {

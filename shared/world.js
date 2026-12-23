@@ -2925,3 +2925,83 @@ export const HARAMBEE_PROJECTS = {
     { id: 'chuo-ufundi', emoji: '🛠️', name: ['Chuo cha ufundi Kibaha', 'A vocational college in Kibaha'], goal: 400_000_000 },
   ],
 };
+
+// ------------------------------------------------------------------ daily games & weekly league
+/** Days since epoch in Tanzanian time (daily games change at midnight there). */
+export const eatDay = (t = Date.now()) => Math.floor((t + 3 * 3600_000) / 86_400_000);
+/** Weeks run Monday to Sunday, Tanzanian time. */
+export const eatWeek = (t = Date.now()) => Math.floor((eatDay(t) + 3) / 7);
+export const weekEndsAt = (week) => ((week + 1) * 7 - 3) * 86_400_000 - 3 * 3600_000;
+
+// Hazina ya Leo: three buried chests a day, the same for everyone. Heat is how close you are.
+export const HUNT = {
+  digs: 6, // tries per chest
+  reach: 3.5, // metres from the chest that count as a find
+  money: [40_000, 70_000, 120_000],
+  missCost: 0.1, // each missed dig takes 10% off that chest
+  streakBonus: 0.1, streakMax: 0.7, // +10% per day in a row
+  fame: 2, // for finding all three
+  bands: [ // up to this many metres away
+    { m: 8, id: 'fire', emoji: '🟥', name: ['Moto kabisa!', 'Burning hot!'] },
+    { m: 18, id: 'hot', emoji: '🟧', name: ['Moto', 'Hot'] },
+    { m: 40, id: 'warm', emoji: '🟨', name: ['Vuguvugu', 'Warm'] },
+    { m: 80, id: 'cool', emoji: '🟦', name: ['Baridi', 'Cold'] },
+    { m: Infinity, id: 'ice', emoji: '⬜', name: ['Barafu', 'Freezing'] },
+  ],
+};
+export const huntBand = (d) => HUNT.bands.find((b) => d <= b.m);
+
+// Mbio za Leo: a new street course every day, on foot, against other players' recorded runs.
+export const RACE = {
+  sampleMs: 200, countdownMs: 3500, gate: 6.5, // metres from a checkpoint that count as passing it
+  maxMs: 4 * 60_000,
+  topSpeed: 13 * 1.12, // fastest possible runner (100 fitness)
+  money: 40_000, // first finish of the day
+  podium: [{ money: 300_000, fame: 5 }, { money: 180_000, fame: 3 }, { money: 100_000, fame: 2 }],
+};
+/** The day's course: a walk along Dar's street grid, checkpoints at the junctions. */
+export function raceCourse(day) {
+  let s = (day * 2654435761) >>> 0 || 1;
+  const r = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+  const X = [-110, -55, -15, 30, 75], Z = [-90, -45, 0, 35];
+  let i = 1 + Math.floor(r() * 3), j = 1 + Math.floor(r() * 2);
+  const out = [[X[i], Z[j]]];
+  const used = new Set();
+  let len = 0;
+  while (len < 300 || out.length < 7) {
+    const opts = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => [i + a, j + b])
+      .filter(([a, b]) => X[a] !== undefined && Z[b] !== undefined && !used.has([[i, j], [a, b]].map(String).sort().join('|')));
+    if (!opts.length) break;
+    const [a, b] = opts[Math.floor(r() * opts.length)];
+    used.add([[i, j], [a, b]].map(String).sort().join('|'));
+    len += Math.abs(X[a] - X[i]) + Math.abs(Z[b] - Z[j]);
+    i = a; j = b;
+    out.push([X[i], Z[j]]);
+  }
+  return { points: out, length: Math.round(len) };
+}
+
+// Ligi ya Wiki: points for playing, five divisions, promotion and relegation every Monday.
+export const LEAGUE = {
+  group: 30, promote: 0.2, relegate: 0.2, minPromote: 40, // points needed to go up
+  tiers: [
+    { id: 'mtaa', emoji: '🥉', name: ['Ligi ya Mtaa', 'Street League'], prize: 60_000 },
+    { id: 'wilaya', emoji: '🥈', name: ['Ligi ya Wilaya', 'District League'], prize: 120_000 },
+    { id: 'mkoa', emoji: '🥇', name: ['Ligi ya Mkoa', 'Regional League'], prize: 250_000 },
+    { id: 'taifa', emoji: '🏆', name: ['Ligi ya Taifa', 'National League'], prize: 500_000 },
+    { id: 'simba', emoji: '🦁', name: ['Ligi ya Simba', 'Lions League'], prize: 1_000_000 },
+  ],
+  rankShare: [1, 0.7, 0.5, 0.35, 0.35, 0.2, 0.2, 0.2, 0.2, 0.2], // of the division's prize, by final place
+  // What earns points, and how many times a day it counts.
+  points: {
+    daily: { pts: 20, cap: 1, emoji: '📅', name: ['Zawadi ya kila siku', 'Daily reward'] },
+    chest: { pts: 15, cap: 3, emoji: '🗺️', name: ['Sanduku la hazina', 'Treasure chest'] },
+    race: { pts: 20, cap: 1, emoji: '🏁', name: ['Kumaliza Mbio za Leo', 'Finish the daily race'] },
+    record: { pts: 10, cap: 2, emoji: '⚡', name: ['Kuvunja rekodi yako ya leo', "Beat your own time today"] },
+    shift: { pts: 6, cap: 10, emoji: '💼', name: ['Shifti ya kazi', 'Work shift'] },
+    act: { pts: 2, cap: 10, emoji: '🎉', name: ['Shughuli mjini', 'Activity in town'] },
+    fish: { pts: 3, cap: 10, emoji: '🎣', name: ['Samaki', 'Fish caught'] },
+    harambee: { pts: 10, cap: 1, emoji: '🤝', name: ['Kuchangia Harambee', 'Harambee gift'] },
+    concert: { pts: 15, cap: 1, emoji: '🎤', name: ['Kwenda tamasha', 'Concert'] },
+  },
+};
