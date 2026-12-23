@@ -6,6 +6,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROADS, isWater } from '@shared/world.js';
+import { lit, weather, TIER } from './gfx.js';
 
 // ----------------------------------------------------------------- night state
 const night = { v: 0 };
@@ -35,26 +36,49 @@ function canvas(w, h, draw) {
   return t;
 }
 // Low houses: 2×2 windows with frames + a door strip. Emissive map lights ~60% of windows warm.
-const HOUSE_MAP = canvas(64, 64, (x) => {
+const HOUSE_MAP = canvas(256, 256, (x) => {
+  x.scale(4, 4);
   x.fillStyle = '#ffffff'; x.fillRect(0, 0, 64, 64);
-  x.fillStyle = 'rgba(0,0,0,.06)'; x.fillRect(0, 58, 64, 6); // plinth
+  const g = x.createLinearGradient(0, 0, 0, 7); // shade under the eaves
+  g.addColorStop(0, 'rgba(30,20,10,.45)'); g.addColorStop(1, 'rgba(30,20,10,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 7);
+  x.fillStyle = 'rgba(70,45,28,.45)'; x.fillRect(0, 58, 64, 6); // painted plinth
   for (const [wx, wy] of [[9, 10], [37, 10], [9, 32], [37, 32]]) {
-    x.fillStyle = '#e5e7eb'; x.fillRect(wx - 2, wy - 2, 22, 18);
-    x.fillStyle = '#5b7f99'; x.fillRect(wx, wy, 18, 14);
-    x.fillStyle = 'rgba(255,255,255,.35)'; x.fillRect(wx + 2, wy + 2, 5, 10);
+    x.fillStyle = 'rgba(0,0,0,.28)'; x.fillRect(wx - 1.4, wy - 1.4, 22, 19); // reveal shadow
+    x.fillStyle = '#efece4'; x.fillRect(wx - 2, wy - 2, 22, 18);
+    const p = x.createLinearGradient(wx, wy, wx + 18, wy + 14);
+    p.addColorStop(0, '#6d8593'); p.addColorStop(0.45, '#2c3c47'); p.addColorStop(1, '#18242c');
+    x.fillStyle = p; x.fillRect(wx, wy, 18, 14);
+    x.fillStyle = 'rgba(222,205,176,.5)'; x.fillRect(wx, wy, 4, 14); x.fillRect(wx + 14, wy, 4, 14); // curtains
+    x.fillStyle = '#efece4'; x.fillRect(wx + 8.5, wy, 1, 14);
+    x.fillStyle = 'rgba(20,20,20,.75)'; for (let b = 1.6; b < 18; b += 2.1) x.fillRect(wx + b, wy, 0.35, 14); // burglar bars
+    x.fillRect(wx, wy + 4.5, 18, 0.35); x.fillRect(wx, wy + 9.4, 18, 0.35);
+    x.fillStyle = '#d8d2c4'; x.fillRect(wx - 3, wy + 15.2, 24, 1.7);
+    x.fillStyle = 'rgba(70,50,30,.2)'; for (let k = 0; k < 6; k++) x.fillRect(wx - 2 + k * 4, wy + 17, 0.9, 3 + (k * 7) % 5); // drips
   }
 });
 const HOUSE_GLOW = canvas(64, 64, (x) => {
   x.fillStyle = '#000'; x.fillRect(0, 0, 64, 64);
   for (const [wx, wy, on] of [[9, 10, 1], [37, 10, 0], [9, 32, 1], [37, 32, 1]]) if (on) { x.fillStyle = '#fff'; x.fillRect(wx, wy, 18, 14); }
 });
-export const houseMat = track(new THREE.MeshLambertMaterial({ color: '#ffffff', map: HOUSE_MAP, emissive: new THREE.Color('#ffc46b'), emissiveMap: HOUSE_GLOW, emissiveIntensity: 0 }), 'emissive', 1.1);
+export const houseMat = track(weather(lit({ color: '#ffffff', roughness: 0.86, map: HOUSE_MAP, emissive: new THREE.Color('#ffc46b'), emissiveMap: HOUSE_GLOW, emissiveIntensity: 0 }), 'wall'), 'emissive', 1.1);
 
 // Towers: a grid of glass with random lit offices at night.
-const TOWER_MAP = canvas(64, 64, (x) => {
-  x.fillStyle = '#ffffff'; x.fillRect(0, 0, 64, 64);
-  x.fillStyle = '#6f97b5';
-  for (let y = 4; y < 64; y += 12) for (let i = 4; i < 64; i += 12) x.fillRect(i, y, 8, 8);
+const TOWER_MAP = canvas(256, 256, (x) => {
+  x.scale(4, 4);
+  x.fillStyle = '#e9e7e2'; x.fillRect(0, 0, 64, 64);
+  for (let y = 4; y < 64; y += 12) {
+    x.fillStyle = 'rgba(40,46,52,.22)'; x.fillRect(0, y + 8.6, 64, 1); // slab edge
+    for (let i = 4; i < 64; i += 12) {
+      const v = (i * 7 + y * 13) % 5;
+      const g = x.createLinearGradient(i, y, i + 8, y + 8);
+      g.addColorStop(0, v > 2 ? '#7f97a6' : '#5d7482'); g.addColorStop(1, '#22313b');
+      x.fillStyle = 'rgba(0,0,0,.3)'; x.fillRect(i - 0.6, y - 0.6, 9.2, 9);
+      x.fillStyle = g; x.fillRect(i, y, 8, 8);
+      x.fillStyle = '#c9c9c4'; x.fillRect(i + 3.8, y, 0.4, 8);
+      if (v === 0) { x.fillStyle = 'rgba(225,214,190,.55)'; x.fillRect(i, y, 8, 3.4); } // blind half down
+    }
+  }
 });
 const TOWER_GLOW = canvas(64, 64, (x) => {
   x.fillStyle = '#000'; x.fillRect(0, 0, 64, 64);
@@ -62,10 +86,10 @@ const TOWER_GLOW = canvas(64, 64, (x) => {
   for (let y = 4; y < 64; y += 12) for (let i = 4; i < 64; i += 12) { s = (s * 9301 + 49297) % 233280; if (s / 233280 < 0.55) { x.fillStyle = s % 3 ? '#fff6d8' : '#cfe8ff'; x.fillRect(i, y, 8, 8); } }
 });
 for (const t of [TOWER_MAP, TOWER_GLOW]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 5); }
-export const towerGlowMat = track(new THREE.MeshLambertMaterial({ color: '#ffffff', map: TOWER_MAP, emissive: new THREE.Color('#ffe9b0'), emissiveMap: TOWER_GLOW, emissiveIntensity: 0 }), 'emissive', 1.0);
+export const towerGlowMat = track(weather(lit({ color: '#ffffff', roughness: 0.3, metalness: 0.25, map: TOWER_MAP, emissive: new THREE.Color('#ffe9b0'), emissiveMap: TOWER_GLOW, emissiveIntensity: 0 }), 'glass'), 'emissive', 1.0);
 
 /** Store fronts: a warm glass band that glows at night (used by place buildings). */
-export const shopGlassMat = track(new THREE.MeshLambertMaterial({ color: '#9fc3d9', emissive: new THREE.Color('#ffcf85'), emissiveIntensity: 0 }), 'emissive', 1.2);
+export const shopGlassMat = track(lit({ color: '#5f7f90', roughness: 0.08, metalness: 0.35, emissive: new THREE.Color('#ffcf85'), emissiveIntensity: 0 }), 'emissive', 1.2);
 /** Neon trims that brighten at night. */
 const neonCache = new Map();
 export function neonMat(color) {
@@ -112,21 +136,20 @@ function Instanced({ items, geometry, material, transform, order }) {
 const roadInfo = ROADS.map(([x1, z1, x2, z2, w, name]) => ({ horiz: z1 === z2, x1: Math.min(x1, x2), x2: Math.max(x1, x2), z1: Math.min(z1, z2), z2: Math.max(z1, z2), w, name }));
 const onAnyRoad = (x, z, pad = 0) => roadInfo.some((r) => x >= r.x1 - r.w / 2 - pad && x <= r.x2 + r.w / 2 + pad && z >= r.z1 - r.w / 2 - pad && z <= r.z2 + r.w / 2 + pad);
 
-const PAVE_MAT = new THREE.MeshLambertMaterial({ color: '#e9dcc6' });
-const KERB_MAT = new THREE.MeshLambertMaterial({ color: '#cbb89a' });
+const PAVE_MAT = weather(lit({ color: '#b5aa98' }), 'paving');
+const KERB_MAT = weather(lit({ color: '#8e867a' }), 'paving');
 const ZEBRA_TEX = canvas(64, 16, (x) => {
   x.clearRect(0, 0, 64, 16);
   x.fillStyle = '#ffffff';
   for (let i = 2; i < 64; i += 8) x.fillRect(i, 0, 4, 16);
 });
-const ZEBRA_MAT = new THREE.MeshBasicMaterial({ map: ZEBRA_TEX, transparent: true, opacity: 0.92, depthWrite: false });
-const POLE_MAT = new THREE.MeshLambertMaterial({ color: '#374151' });
+const ZEBRA_MAT = weather(lit({ map: ZEBRA_TEX, transparent: true, opacity: 0.8, depthWrite: false, roughness: 0.8 }), 'tarmac');
+const POLE_MAT = lit({ color: '#4a5058', roughness: 0.45, metalness: 0.7 });
 const LAMP_MAT = track(new THREE.MeshBasicMaterial({ color: '#9ca3af' }), 'color', 0, { day: new THREE.Color('#d1d5db'), night: new THREE.Color('#ffd27a') });
 const POOL_TEX = canvas(64, 64, (x) => {
   const g = x.createRadialGradient(32, 32, 2, 32, 32, 32);
-  g.addColorStop(0, 'rgba(255,214,140,0.9)');
-  g.addColorStop(0.5, 'rgba(255,190,110,0.35)');
-  g.addColorStop(1, 'rgba(255,170,90,0)');
+  // Falls off smoothly, like real light on the road (no visible edge).
+  for (let i = 0; i <= 10; i++) g.addColorStop(i / 10, `rgba(255,${206 - i * 3},${132 - i * 4},${(0.8 * (1 - i / 10) ** 2.4).toFixed(3)})`);
   x.fillStyle = g; x.fillRect(0, 0, 64, 64);
 });
 const POOL_MAT = track(new THREE.MeshBasicMaterial({ map: POOL_TEX, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), 'opacity', 0.8);
@@ -187,13 +210,13 @@ export const Streets = memo(function Streets({ lowEnd }) {
       <Instanced items={lamps} geometry={poleGeo} material={POLE_MAT} transform={(l) => ({ pos: [l.x, 0, l.z], scale: [1, 4.2, 1] })} />
       <Instanced items={lamps} geometry={armGeo} material={POLE_MAT} transform={(l) => ({ pos: [l.x, 4.15, l.z], scale: [1.2, 1, 1], rot: l.rot })} />
       <Instanced items={lamps} geometry={headGeo} material={LAMP_MAT} transform={(l) => ({ pos: [l.hx, 4.05, l.hz], scale: [1, 0.6, 1] })} />
-      {!lowEnd && <Instanced items={lamps} geometry={planeXZ} material={POOL_MAT} order={2} transform={(l) => ({ pos: [l.hx, 0.12, l.hz], scale: [9, 1, 9] })} />}
+      {!lowEnd && <Instanced items={lamps} geometry={planeXZ} material={POOL_MAT} order={2} transform={(l) => ({ pos: [l.hx, 0.12, l.hz], scale: [12, 1, 12] })} />}
     </group>
   );
 });
 
 // ----------------------------------------------------------------- rooftops
-const TANK_MAT = new THREE.MeshLambertMaterial({ color: '#1f2937' });
+const TANK_MAT = lit({ color: '#17191d', roughness: 0.42 });
 const tankGeo = new THREE.CylinderGeometry(0.55, 0.6, 1.3, 10).translate(0, 0.65, 0);
 const lidGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.12, 8).translate(0, 1.36, 0);
 /** Black Simtank water tanks on roofs — the Dar skyline signature. */

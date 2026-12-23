@@ -9,6 +9,7 @@ import { local } from '../net.js';
 
 /** The weather where the player is now, or null. */
 export function weatherHere() {
+  if (import.meta.env.DEV && window.__wx != null) return { code: window.__wx }; // dev: preview any weather
   const w = useStore.getState().world?.weather;
   const c = cityAt(local.x, local.z)?.id || 'dar';
   return w?.[c] || null;
@@ -37,10 +38,10 @@ export const isStorm = (code) => code >= 95;
 
 const SPAN = 46; // half-width of the rain box around the camera
 const TOP = 34;
-const rainMat = new THREE.LineBasicMaterial({ color: '#eef6ff', transparent: true, opacity: 0.8, depthWrite: false });
+const rainMat = new THREE.LineBasicMaterial({ color: '#eef6ff', transparent: true, opacity: 0.38, depthWrite: false });
 
 export function Rain({ lowEnd }) {
-  const n = lowEnd ? 700 : 1800;
+  const n = lowEnd ? 900 : 3600;
   const ref = useRef();
   const center = useMemo(() => new THREE.Vector3(), []);
   const dir = useMemo(() => new THREE.Vector3(), []);
@@ -49,7 +50,7 @@ export function Rain({ lowEnd }) {
     const p = new Float32Array(n * 6);
     for (let i = 0; i < n; i++) {
       const x = (Math.random() * 2 - 1) * SPAN, y = Math.random() * TOP, z = (Math.random() * 2 - 1) * SPAN;
-      p.set([x, y, z, x + 0.18, y - 1.5, z + 0.08], i * 6);
+      p.set([x, y, z, x + 0.1, y - 0.8, z + 0.04], i * 6);
     }
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     g.setDrawRange(0, 0);
@@ -77,7 +78,7 @@ export function Rain({ lowEnd }) {
       if (p[o + 4] < 0) {
         const x = (Math.random() * 2 - 1) * SPAN, z = (Math.random() * 2 - 1) * SPAN;
         p[o] = x; p[o + 1] = TOP; p[o + 2] = z;
-        p[o + 3] = x + 0.18; p[o + 4] = TOP - 1.5; p[o + 5] = z + 0.08;
+        p[o + 3] = x + 0.1; p[o + 4] = TOP - 0.8; p[o + 5] = z + 0.04;
       }
     }
     geom.attributes.position.needsUpdate = true;

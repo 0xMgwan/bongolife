@@ -15,7 +15,7 @@ export const local = {
 };
 export const input = { jx: 0, jz: 0, keys: new Set() };
 // Camera orientation the player controls by dragging (yaw around the player, pitch above the ground).
-export const view = { yaw: 0, pitch: 1.0, mapX: 0, mapZ: 0, mapDist: 150, homeYaw: 0.75, homePitch: 0.55, homeDist: 9 };
+export const view = { street: (() => { try { return localStorage.getItem('bl_street') === '1'; } catch { return false; } })(), yaw: 0, pitch: 0.58, mapX: 0, mapZ: 0, mapDist: 150, homeYaw: 0.75, homePitch: 0.55, homeDist: 9 };
 // id -> { id, name, username, appearance, v, busy, x, z, ry, m, tx, tz, tr, bubble: {text, until}, emote }
 export const remotes = new Map();
 export const bubbles = new Map(); // userId -> { text, until }
@@ -349,6 +349,7 @@ export function connect() {
     if (text) st().toast(L(text[0], text[1]), type.endsWith('fail') || type.endsWith('lost') ? 'err' : undefined);
     import('./street.js').then((m) => m.refreshStreet());
   });
+  socket.on('league', (d) => useStore.setState({ leaguePop: { ...d, at: Date.now() } }));
   socket.on('toast', ({ text, refresh }) => {
     st().toast(text);
     sfx(refresh ? 'cash' : 'notify');

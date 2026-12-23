@@ -41,6 +41,7 @@ import { Mkopo } from './apps/Mkopo.jsx';
 import { Matamasha } from './apps/Matamasha.jsx';
 import { Uvuvi } from './apps/Uvuvi.jsx';
 import { Harambee } from './apps/Harambee.jsx';
+import { Hazina, Mbio, Ligi } from './apps/Daily.jsx';
 import { Ulinzi } from './apps/Ulinzi.jsx';
 import { Duka } from './apps/Duka.jsx';
 import { Zawadi } from './apps/Zawadi.jsx';
@@ -57,6 +58,9 @@ export const APPS = [
   { id: 'hisa', name: 'Hisa', nameEn: 'Stocks', icon: '💹', g: ['#34d399', '#0f766e'], C: Hisa },
   { id: 'kazi', name: 'Kazi', nameEn: 'Jobs', icon: '💼', g: ['#34d399', '#059669'], C: Kazi },
   { id: 'redio', name: 'Redio', nameEn: 'Radio', icon: '📻', g: ['#fb923c', '#c2410c'], C: Redio },
+  { id: 'hazina', name: 'Hazina ya Leo', nameEn: 'Treasure', icon: '🗺️', g: ['#fcd34d', '#92400e'], C: Hazina },
+  { id: 'mbio', name: 'Mbio za Leo', nameEn: 'Daily Race', icon: '🏁', g: ['#f87171', '#7f1d1d'], C: Mbio },
+  { id: 'ligi', name: 'Ligi ya Wiki', nameEn: 'League', icon: '🏆', g: ['#fde047', '#ca8a04'], C: Ligi },
   { id: 'gist', name: 'Gist', nameEn: 'Gist', icon: '📸', g: ['#f472b6', '#be185d'], C: Gist },
   { id: 'mechi', name: 'Mechi', nameEn: 'Matches', icon: '⚽', g: ['#4ade80', '#166534'], C: Mechi },
   { id: 'anasa', name: 'Anasa', nameEn: 'Luxury', icon: '🛥️', g: ['#fde68a', '#b45309'], C: Anasa },
@@ -166,7 +170,7 @@ export function Phone() {
   const days = L(['Jumapili', 'Jumatatu', 'Jumanne', 'Jumatano', 'Alhamisi', 'Ijumaa', 'Jumamosi'], ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
   const months = L(['Januari', 'Februari', 'Machi', 'Aprili', 'Mei', 'Juni', 'Julai', 'Agosti', 'Septemba', 'Oktoba', 'Novemba', 'Desemba'], ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']);
   const banner = announcement ? loc(announcement, 'text') : world?.mayor?.message ? `🏛️ @${world.mayor.username}: “${world.mayor.message}”` : world?.event ? loc(world.event, 'text') : null;
-  const badges = { ujumbe: me?.unread || null, mali: me?.pendingIncome > 0 ? '$' : null };
+  const badges = { ujumbe: me?.unread || null, mali: me?.pendingIncome > 0 ? '$' : null, hazina: me?.huntReady ? '!' : null, mbio: me?.raceReady ? '!' : null };
 
   return (
     <div className="phone-wrap" onClick={close}>

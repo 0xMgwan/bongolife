@@ -9,6 +9,7 @@ import { TOGETHER_ANIM } from '../ui/together.js';
 import { api } from '../api.js';
 import { sfx } from '../audio.js';
 import { useStore } from '../store.js';
+import { walled } from './solids.js';
 
 const WALK_SPEED = 7.5;
 const RUN_SPEED = 13;
@@ -43,7 +44,8 @@ export function busyMode(busy) {
 }
 
 /** Name tag, chat bubble, emote & busy indicator above a player. */
-export function Overhead({ id, username, height, getBusy }) {
+export function Overhead({ id, username, height, getBusy, mine = false }) {
+  const tagRef = useRef();
   const mayor = useStore((s) => s.world?.mayor?.username === username);
   const tag = useMemo(() => labelTexture(mayor ? `👑 @${username}` : `@${username}`, { size: 30, bg: mayor ? 'rgba(180,83,9,.9)' : 'rgba(37,99,235,.9)', fg: '#ffffff', bold: 700 }), [username, mayor]);
   const bubbleRef = useRef();
@@ -51,6 +53,8 @@ export function Overhead({ id, username, height, getBusy }) {
   const state = useRef({ text: null, icon: null });
   useFrame(() => {
     const now = Date.now();
+    // In street view the camera is right behind you, so your own name would fill the screen.
+    if (mine && tagRef.current) tagRef.current.visible = !view.street;
     const b = bubbles.get(id);
     const text = b && b.until > now ? b.text : null;
     if (text !== state.current.text) {
@@ -84,7 +88,7 @@ export function Overhead({ id, username, height, getBusy }) {
   });
   return (
     <group>
-      <sprite scale={[0.5 * tag.aspect, 0.5, 1]} position={[0, height + 0.35, 0]} renderOrder={6}>
+      <sprite ref={tagRef} scale={[0.5 * tag.aspect, 0.5, 1]} position={[0, height + 0.35, 0]} renderOrder={6}>
         <spriteMaterial map={tag.texture} depthWrite={false} depthTest={false} />
       </sprite>
       <sprite ref={iconRef} scale={[0.9, 0.9, 1]} position={[0, height + 1, 0]} visible={false} renderOrder={6}>
@@ -289,7 +293,16 @@ export function LocalPlayer({ me, onArrive, frozen = false }) {
       g.position.set(local.x, 0.1, local.z);
       return;
     }
-    if (!vehicle && !busy && !(nowMs - (local.lastHit || 0) < HIT_GRACE_MS)) {
+    // On the starting line until "GO".
+    if (local.freezeUntil > performance.now()) {
+      local.moving = false;
+      motion.current.mode = 'idle';
+      motion.current.moving = false;
+      g.position.set(local.x, 0.1, local.z);
+      g.rotation.y = local.ry;
+      return;
+    }
+    if (!vehicle && !busy && !local.racing && !(nowMs - (local.lastHit || 0) < HIT_GRACE_MS)) {
       const by = hitBy();
       if (by !== null) return knockDown(by);
     }
@@ -339,7 +352,15 @@ export function LocalPlayer({ me, onArrive, frozen = false }) {
       const step = Math.min(speed * dt, manual ? Infinity : len);
       const nx = local.x + (dx / len) * step;
       const nz = local.z + (dz / len) * step;
-      if (!isWater(nx, nz)) {
+      // Slide along walls. Someone who starts inside a building, or whose tapped route gets stuck, walks out freely.
+      const inside = walled(local.x, local.z) || local.stuck > 0.6;
+      const wall = (x, z) => !inside && walled(x, z);
+      const was = [local.x, local.z];
+      if (wall(nx, nz)) {
+        if (!wall(nx, local.z) && !isWater(nx, local.z)) local.x = nx;
+        else if (!wall(local.x, nz) && !isWater(local.x, nz)) local.z = nz;
+        local.stuck = !manual && Math.hypot(local.x - was[0], local.z - was[1]) < step * 0.4 ? (local.stuck || 0) + dt : 0;
+      } else if (!isWater(nx, nz)) {
         local.x = nx;
         local.z = nz;
       } else if (!isWater(nx, local.z)) local.x = nx;
@@ -350,6 +371,7 @@ export function LocalPlayer({ me, onArrive, frozen = false }) {
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       local.ry += diff * Math.min(1, dt * 12);
     }
+    if (manual || !local.target) local.stuck = 0;
     local.moving = moving;
     motion.current.moving = moving;
     motion.current.speed = Math.min(1.6, speedMult);
@@ -360,7 +382,7 @@ export function LocalPlayer({ me, onArrive, frozen = false }) {
       df = Math.atan2(Math.sin(df), Math.cos(df));
       local.ry += df * Math.min(1, dt * 10);
     }
-    motion.current.mode = busy ? busyMode(busy) : hop > 0 ? 'jump' : pose ? pose.mode : running ? 'run' : moving ? 'walk' : 'idle';
+    motion.current.mode = busy ? busyMode(busy) : hop > 0 ? 'jump' : performance.now() - (local.digAt || -1e9) < 900 && !moving ? 'lift' : pose ? pose.mode : running ? 'run' : moving ? 'walk' : 'idle';
     g.position.set(local.x, 0.1 + hop, local.z);
     g.rotation.y = local.ry;
     sendMove();
@@ -369,7 +391,7 @@ export function LocalPlayer({ me, onArrive, frozen = false }) {
   return (
     <group ref={group}>
       <group ref={bodyRef}><Body appearance={me.appearance} vehicle={vehicle} motion={motion} /></group>
-      <Overhead id={me.id} username={me.username} height={overheadHeight(vehicle)} getBusy={() => busyRef.current} />
+      <Overhead id={me.id} username={me.username} height={overheadHeight(vehicle)} getBusy={() => busyRef.current} mine />
     </group>
   );
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isEn } from '../i18n.js';
+import { lit, weather } from './gfx.js';
 
 const FONT = "'Plus Jakarta Sans', system-ui, sans-serif";
 const EMOJI_FONT = "'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif";
@@ -10,7 +11,7 @@ export function mat(color, opts) {
   const key = color + (opts ? JSON.stringify(opts) : '');
   let m = matCache.get(key);
   if (!m) {
-    m = new THREE.MeshLambertMaterial({ color, ...opts });
+    m = lit({ color, ...opts });
     matCache.set(key, m);
   }
   return m;
@@ -310,11 +311,20 @@ export function fabricTexture(pattern, color) {
 let windowTex;
 export function windowTexture() {
   if (windowTex) return windowTex;
-  windowTex = canvasTex(64, 64, (ctx) => {
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, 64, 64);
-    ctx.fillStyle = '#7aa7c7';
-    for (let y = 6; y < 64; y += 16) for (let x = 6; x < 64; x += 16) ctx.fillRect(x, y, 9, 10);
+  windowTex = canvasTex(256, 256, (ctx) => {
+    ctx.fillStyle = '#f4f3ef';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let y = 24; y < 256; y += 64) for (let x = 24; x < 256; x += 64) {
+      const g = ctx.createLinearGradient(x, y, x + 36, y + 40);
+      const v = (x * 3 + y * 5) % 7;
+      g.addColorStop(0, v > 3 ? '#8aa2b0' : '#647b89');
+      g.addColorStop(1, '#25343e');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, 36, 40);
+      ctx.fillStyle = '#d2d0ca';
+      ctx.fillRect(x + 17, y, 2, 40);
+      ctx.fillRect(x - 3, y + 40, 42, 4);
+    }
   }, { repeat: [1, 1] });
   return windowTex;
 }
@@ -490,29 +500,40 @@ function noisy(base, spots, { size = 128, seed = 7 } = {}) {
   }, { repeat: [1, 1] });
 }
 const surfaceCache = new Map();
-/** Lambert material with a tiling surface texture: 'grass' | 'tarmac' | 'sand' | 'paving'. */
+/** Fine grain for each ground surface; the big patches, soil, cracks and puddles come from the shader. */
+const GRAIN = {
+  grass: (x, r, s) => {
+    x.fillStyle = '#6d7a3c'; x.fillRect(0, 0, s, s);
+    for (let i = 0; i < 9000; i++) {
+      const px = r() * s, py = r() * s, a = r() * 6.28, l = 3 + r() * 6;
+      x.strokeStyle = `hsl(${58 + r() * 42},${26 + r() * 22}%,${20 + r() * 26}%)`; x.lineWidth = 0.7 + r() * 0.9;
+      x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke();
+    }
+  },
+  tarmac: (x, r, s) => {
+    x.fillStyle = '#5b5c5e'; x.fillRect(0, 0, s, s);
+    for (let i = 0; i < 16000; i++) { const v = 58 + r() * 82; x.fillStyle = `rgba(${v},${v},${v + 2},.55)`; const d = 0.6 + r() * 1.5; x.fillRect(r() * s, r() * s, d, d); }
+  },
+  sand: (x, r, s) => {
+    x.fillStyle = '#dcc795'; x.fillRect(0, 0, s, s);
+    for (let i = 0; i < 14000; i++) { const v = r(); x.fillStyle = v > 0.5 ? `rgba(255,243,212,${v * 0.4})` : `rgba(122,92,52,${v * 0.5})`; x.fillRect(r() * s, r() * s, 1.2, 1.2); }
+  },
+  paving: (x, r, s) => {
+    x.fillStyle = '#b3aa9c'; x.fillRect(0, 0, s, s);
+    for (let i = 0; i < 9000; i++) { const v = r() * 255; x.fillStyle = `rgba(${v},${v},${v},.09)`; x.fillRect(r() * s, r() * s, 2, 2); }
+  },
+};
+/** Ground material: 'grass' | 'tarmac' | 'sand' | 'paving'. `base` tints it per city. */
 export function surfaceMat(kind, base) {
   const key = kind + base;
   if (surfaceCache.has(key)) return surfaceCache.get(key);
-  const c = new THREE.Color(base);
-  const lighter = '#' + c.clone().offsetHSL(0, -0.02, 0.06).getHexString();
-  const darker = '#' + c.clone().offsetHSL(0, 0.02, -0.08).getHexString();
-  const spots = {
-    grass: [[darker, 260, 0.6, 1.6, 0.5], [lighter, 220, 0.5, 1.4, 0.55], ['#a3c47a', 40, 2, 5, 0.18]],
-    tarmac: [['#6b7280', 900, 0.3, 0.8, 0.35], ['#d1d5db', 500, 0.3, 0.7, 0.3], [darker, 30, 3, 8, 0.12]],
-    sand: [[darker, 500, 0.3, 0.9, 0.35], [lighter, 400, 0.3, 0.9, 0.45]],
-    paving: [[darker, 200, 0.4, 1, 0.25]],
-  }[kind] || [];
-  const t = noisy(base, spots, { seed: kind.length * 97 + 13 });
-  if (kind === 'paving') {
-    const ctx = t.image.getContext('2d');
-    ctx.strokeStyle = darker;
-    ctx.globalAlpha = 0.5;
-    ctx.lineWidth = 1.5;
-    for (let i = 0; i <= 128; i += 32) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 128); ctx.moveTo(0, i); ctx.lineTo(128, i); ctx.stroke(); }
-    t.needsUpdate = true;
-  }
-  const m = new THREE.MeshLambertMaterial({ map: t });
+  let n = kind.length * 97 + 13;
+  const r = () => ((n = (n * 16807) % 2147483647) - 1) / 2147483646;
+  const t = canvasTex(512, 512, (x, w) => GRAIN[kind](x, r, w), { repeat: [1, 1] });
+  t.anisotropy = 8;
+  const m = weather(lit({ map: t, roughness: 0.95 }), kind);
+  // Cities differ slightly: a hint of the city's own ground colour.
+  if (kind === 'grass') m.color.set(base).lerp(new THREE.Color('#ffffff'), 0.62);
   surfaceCache.set(key, m);
   return m;
 }
@@ -534,8 +555,11 @@ const plasterCache = new Map();
 /** Painted wall: the colour with a faint plaster grain. */
 export function plasterMat(color) {
   if (plasterCache.has(color)) return plasterCache.get(color);
-  plasterTex ||= noisy('#ffffff', [['#d6d3d1', 700, 0.4, 1.2, 0.35], ['#a8a29e', 60, 1.5, 4, 0.08]], { seed: 31 });
-  const m = new THREE.MeshLambertMaterial({ color, map: plasterTex });
+  plasterTex ||= noisy('#ffffff', [['#d6d3d1', 700, 0.3, 0.9, 0.14], ['#a8a29e', 40, 1.5, 4, 0.03]], { seed: 31 });
+  const m = weather(lit({ color, map: plasterTex, roughness: 0.88 }), 'wall');
+  // Sun-faded paint: less saturated than the brand colour.
+  const hsl = m.color.getHSL({});
+  m.color.setHSL(hsl.h, hsl.s * 0.7, hsl.l * 0.94);
   plasterCache.set(color, m);
   return m;
 }

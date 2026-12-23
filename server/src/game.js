@@ -1,3 +1,6 @@
+import * as league from './league.js';
+import * as hunt from './hunt.js';
+import * as race from './race.js';
 import {
   GAME, NEEDS, PLACES, PLOTS, VEHICLES, BUILDINGS, ALLOWED_BUILDINGS, VEHICLE_COLORS,
   placeById, plotById, vehicleById, buildingById, outfitById, findActivity, findJob, CAR_KINDS, FAMILY, CONCERT, concertAt,
@@ -134,6 +137,8 @@ export function playerState(userId) {
     guards: guardOf(userId),
     pet: premium.activePet(userId),
     dailyReady: dailyReady(userId),
+    huntReady: hunt.ready(userId),
+    raceReady: race.ready(userId),
     petName: premium.petName(userId),
     perks: premium.perksOf(userId),
     kids: familyMod.kidsBrief(userId),
@@ -651,6 +656,9 @@ export const finishAction = db.transaction((userId, { early = false } = {}) => {
   }
   saveFields(userId, fields);
   setBusy(userId, null);
+  // League points for finished shifts, outings and shows.
+  const earns = { job: 'shift', company: 'shift', activity: 'act', concert: 'concert' }[busy.kind];
+  if (earns && now() >= busy.endsAt - 1000) league.award(userId, earns);
   // Count it towards ambitions.
   const pl = placeById[busy.placeId];
   if (busy.kind === 'activity') bumpStats(userId, ['acts', `place:${busy.placeId}`, `act:${busy.id}`, pl && `type:${pl.type === 'lounge' ? 'club' : pl.type}`]);

@@ -6,6 +6,7 @@ import { emitTo } from './presence.js';
 import { netWorth } from './game.js';
 import { portfolioValue } from './stocks.js';
 import { hasPerk } from './premium.js';
+import * as league from './league.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS daily_login (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, last_day INTEGER NOT NULL, streak INTEGER NOT NULL, best INTEGER NOT NULL
@@ -50,6 +51,7 @@ export const claimDaily = db.transaction((uid) => {
   if (Object.keys(fields).length) saveFields(uid, fields);
   if (fields.needs) emitTo(uid, 'needs', { needs: fields.needs, mood: 100, health: u.health });
   q.setDaily.run(uid, dayOf(now()), streak, Math.max(s.best, streak));
+  league.award(uid, 'daily');
   return { streak, money, fame: r.fame || 0, refill: !!r.refill };
 });
 

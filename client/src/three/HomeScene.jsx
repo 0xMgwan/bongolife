@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { HOME, furnitureById, footprint, homeFits, homeBounds, HOME_FLOORS, HOME_LEVELS, HOME_UP_Y, HOME_STAIRS, HOME_UPPER, homeStairY } from '@shared/world.js';
-import { mat, geo, labelTexture } from './textures.js';
+import { mat, geo, labelTexture, surfaceMat } from './textures.js';
+import { Plant } from './Nature.jsx';
 import { FurnitureModel } from './Furniture.jsx';
 import { Body, Overhead } from './Players.jsx';
 import { Vehicle } from './Vehicle.jsx';
@@ -163,16 +164,17 @@ function Walls({ layout }) {
   });
 }
 
+// Round lawn, its grass texture repeating every 10 m.
+const lawnGeo = (() => { const g = new THREE.CircleGeometry(28, 56), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 5.6, uv.getY(i) * 5.6); return g; })();
 function Garden({ b }) {
   return (
     <group>
       {/* Wide enough for the yard on the east side (and a grown home on the west). */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[5, -0.04, 0]} material={mat('#c7dca6')}><circleGeometry args={[28, 56]} /></mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[5, -0.04, 0]} material={surfaceMat('grass', '#9fbf6a')} geometry={lawnGeo}></mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[2.5, -0.03, 6.6]} material={mat('#d6d3d1')}><planeGeometry args={[1.6, 3.2]} /></mesh>
       {[[b.x1 - 3, b.z1 - 1], [9, -8], [b.x1 - 4, 1], [3.5, 17]].map(([x, z], i) => (
         <group key={i} position={[x, 0, z]}>
-          <mesh geometry={geo('cyl', 0.15, 0.2, 1.4, 6)} material={mat('#7c5a3a')} position={[0, 0.7, 0]} />
-          <mesh geometry={geo('sphere', 1, 7, 5)} material={mat('#3f9b4a')} position={[0, 1.9, 0]} />
+          <Plant size={0.75 + (i % 3) * 0.12} kind={i === 1 ? 'palm' : 'mango'} />
         </group>
       ))}
     </group>

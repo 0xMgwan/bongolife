@@ -46,6 +46,9 @@ import * as premium from '../premium.js';
 import * as rewards from '../rewards.js';
 import * as fishing from '../fishing.js';
 import * as harambee from '../harambee.js';
+import * as hunt from '../hunt.js';
+import * as race from '../race.js';
+import * as league from '../league.js';
 import * as guards from '../guards.js';
 import * as family from '../family.js';
 import * as concerts from '../concerts.js';
@@ -290,6 +293,19 @@ api.post('/rewards/achievement/:id', rateLimit('achv', 40, 60_000), (req, res) =
 // Harambee (community projects)
 api.get('/harambee', (req, res) => res.json(harambee.view(req.user.id)));
 api.post('/harambee/:city', rateLimit('harambee', 20, 10 * 60_000), (req, res) => res.json({ ...harambee.donate(req.user.id, str(req.params.city, 8), req.body.amount), ...harambee.view(req.user.id), me: game.playerState(req.user.id) }));
+
+// Hazina ya Leo (daily treasure hunt)
+api.get('/hunt', (req, res) => res.json(hunt.view(req.user.id)));
+api.post('/hunt/start', (req, res) => res.json(hunt.start(req.user.id)));
+api.post('/hunt/sniff', rateLimit('sniff', 90, 60_000), (req, res) => res.json(hunt.sniff(req.user.id)));
+api.post('/hunt/dig', rateLimit('dig', 12, 30_000), (req, res) => res.json({ got: hunt.dig(req.user.id), ...hunt.view(req.user.id), me: game.playerState(req.user.id) }));
+// Mbio za Leo (daily ghost race)
+api.get('/race', (req, res) => res.json(race.view(req.user.id)));
+api.post('/race/start', rateLimit('race', 40, 10 * 60_000), (req, res) => res.json(race.start(req.user.id)));
+api.post('/race/finish', (req, res) => res.json({ got: race.finish(req.user.id, req.body), ...race.view(req.user.id), me: game.playerState(req.user.id) }));
+// Ligi ya Wiki (weekly league)
+api.get('/league', (req, res) => res.json(league.view(req.user.id)));
+api.post('/league/seen', (req, res) => { league.seen(req.user.id); res.json({ ok: true }); });
 
 // Uvuvi (fishing)
 api.get('/fish', (req, res) => res.json(fishing.view(req.user.id)));

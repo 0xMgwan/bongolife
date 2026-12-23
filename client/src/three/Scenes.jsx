@@ -12,7 +12,8 @@ import { livePartyAt } from '../ui/events.js';
 
 // Where the party banner hangs per scene (defaults to the back wall).
 const PARTY_BANNER = { stadium: [0, 7, -2], beach: [0, 4.5, -3], dhow: [0, 6.5, -3], golf: [0, 4.5, -6], karting: [0, 4, -7.3], concert: [0, 6.6, -7.6], cinema: [0, 6, -8], grill: [0, 3.4, -4.8], waterpark: [-3, 4.5, -4] };
-import { mat, geo, labelTexture, emojiTexture } from './textures.js';
+import { mat, geo, labelTexture, emojiTexture, tiledPlane } from './textures.js';
+import { lit } from './gfx.js';
 import { Body, Overhead } from './Players.jsx';
 import { remotes } from '../net.js';
 import { useStore } from '../store.js';
@@ -49,13 +50,85 @@ function Sign({ text, p, h = 1, bg = 'rgba(0,0,0,0)', fg = '#ffffff', size = 46 
     </mesh>
   );
 }
+// ------------------------------------------------- the room itself
+// Painted plaster walls that darken softly towards the corners, skirting and cornice, and polished
+// tiles underfoot. The textures are grey so any room colour can sit on top.
+const roomTex = (() => {
+  let k = null;
+  const make = (w, h, draw) => {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    draw(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c);
+    t.anisotropy = 8;
+    return t;
+  };
+  return () => (k ||= (() => {
+    const r = rng(77);
+    const tiles = (rough) => (x, w) => {
+      const n = 4, s = w / n;
+      x.fillStyle = rough ? '#fff' : '#8d8d8d'; x.fillRect(0, 0, w, w);
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        const v = rough ? 60 + r() * 26 : 226 + r() * 24;
+        x.fillStyle = `rgb(${v},${v},${v})`;
+        x.fillRect(i * s + 1.5, j * s + 1.5, s - 3, s - 3);
+        if (rough) continue;
+        // faint veins, like cheap marble
+        x.save(); x.beginPath(); x.rect(i * s + 1.5, j * s + 1.5, s - 3, s - 3); x.clip();
+        for (let q = 0; q < 3; q++) {
+          x.strokeStyle = `rgba(${r() < 0.5 ? '90,84,78' : '255,255,255'},${0.05 + r() * 0.09})`; x.lineWidth = 0.6 + r() * 2.2;
+          const a = r() * s, b = r() * s;
+          x.beginPath(); x.moveTo(i * s + a, j * s); x.bezierCurveTo(i * s + b, j * s + s * 0.3, i * s + a - 20, j * s + s * 0.7, i * s + b + 14, j * s + s); x.stroke();
+        }
+        x.restore();
+      }
+    };
+    const tile = make(512, 512, tiles(false));
+    tile.colorSpace = THREE.SRGBColorSpace;
+    const rough = make(512, 512, tiles(true));
+    for (const t of [tile, rough]) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    const wall = make(512, 256, (x, w, h) => {
+      x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
+      for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${r() * 0.035})`; x.fillRect(r() * w, r() * h, 1 + r() * 3, 1 + r() * 3); }
+      const fade = (x0, y0, x1, y1, a) => { const g = x.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, `rgba(28,20,14,${a})`); g.addColorStop(1, 'rgba(28,20,14,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); };
+      fade(0, 0, 60, 0, 0.3); fade(w, 0, w - 60, 0, 0.3); fade(0, h, 0, h - 80, 0.3); fade(0, 0, 0, 40, 0.2);
+    });
+    wall.colorSpace = THREE.SRGBColorSpace;
+    return { tile, rough, wall };
+  })());
+})();
+const roomMats = new Map();
+function roomMat(kind, color) {
+  const key = kind + color;
+  if (!roomMats.has(key)) {
+    const t = roomTex();
+    // On the low tier lit() gives a plain material, which simply ignores the gloss.
+    const m = kind === 'floor' ? lit({ color, map: t.tile, roughness: 0.75, roughnessMap: t.rough }) : lit({ color, map: t.wall, roughness: 0.92 });
+    const hsl = m.color.getHSL({});
+    m.color.setHSL(hsl.h, hsl.s * 0.8, hsl.l);
+    roomMats.set(key, m);
+  }
+  return roomMats.get(key);
+}
+const wallPlane = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
 function Room({ w, d, h = 6, floor, wall, back }) {
+  const lum = new THREE.Color(wall).getHSL({}).l;
+  const trim = lum > 0.35 ? '#f3efe6' : '#2a2a30';
+  const walls = [[0, -d / 2 + 0.152, 0, w - 0.3, back || wall], [-w / 2 + 0.152, 0, Math.PI / 2, d, wall], [w / 2 - 0.152, 0, -Math.PI / 2, d, wall]];
   return (
     <group>
-      <Box p={[0, -0.1, 0]} s={[w, 0.1, d]} c={floor} />
+      <mesh geometry={tiledPlane(w, d, 4)} material={roomMat('floor', floor)} rotation={[-Math.PI / 2, 0, 0]} />
+      <Box p={[0, -0.11, 0]} s={[w, 0.1, d]} c={floor} />
       <Box p={[0, 0, -d / 2]} s={[w, h, 0.3]} c={back || wall} />
       <Box p={[-w / 2, 0, 0]} s={[0.3, h, d]} c={wall} />
       <Box p={[w / 2, 0, 0]} s={[0.3, h, d]} c={wall} />
+      {walls.map(([x, z, ry, len, c], i) => (
+        <group key={i} position={[x, 0, z]} rotation={[0, ry, 0]}>
+          <mesh geometry={wallPlane} material={roomMat('wall', c)} scale={[len, h, 1]} />
+          <Box p={[0, 0, 0.02]} s={[len, 0.16, 0.05]} c={trim} />
+          <Box p={[0, h - 0.14, 0.03]} s={[len, 0.14, 0.09]} c={trim} />
+        </group>
+      ))}
     </group>
   );
 }

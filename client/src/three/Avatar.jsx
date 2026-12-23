@@ -1,15 +1,17 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { TIER } from './gfx.js';
 import { SKIN_TONES, HAIR_COLORS, outfitById } from '@shared/world.js';
 import { mat, geo, fabricTexture } from './textures.js';
 import {
-  HEAD, LIMB, BUILD, headGeo, scalpGeo, puffGeo, tubeGeo, torsoGeo, upperArmGeo, foreArmGeo, thighGeo, shinGeo,
+  HEAD, LIMB, BUILD, headGeo, scalpGeo, puffGeo, tubeGeo, torsoGeo, upperArmGeo, sleeveGeo, foreArmGeo, thighGeo, shinGeo,
   neckGeo, shoeGeo, soleGeo, earGeo, lipGeo, noseGeo,
 } from './anatomy.js';
 
 // ------------------------------------------------------------------ materials
-export const shadowMat = new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.18, depthWrite: false });
+// A soft blob under people and cars; barely there when the sun casts real shadows.
+export const shadowMat = new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: TIER === 'low' ? 0.2 : 0.07, depthWrite: false });
 const cache = new Map();
 const once = (key, make) => {
   if (!cache.has(key)) cache.set(key, make());
@@ -54,10 +56,15 @@ const rowTex = () => once('rows', () => canvasTex(128, (g, s) => {
   }
 }, 1));
 
+/** Cloth, skin and leather: physically lit by the real sky, or cheaper Phong on Low graphics. */
+function shiny({ shininess = 30, specular, ...o }) {
+  if (TIER === 'low') return new THREE.MeshPhongMaterial({ ...o, shininess, ...(specular ? { specular } : {}) });
+  return new THREE.MeshStandardMaterial({ ...o, roughness: Math.max(0.2, 1.02 - 0.105 * Math.log2(shininess)), metalness: 0 });
+}
 /** Skin: soft Phong plus a warm wrap-around glow at the edges (cheap subsurface look). */
 function skinMat(color) {
   return once(`skin${color}`, () => {
-    const m = new THREE.MeshPhongMaterial({ color, shininess: 26, specular: new THREE.Color('#3a2a22') });
+    const m = shiny({ color, shininess: 26, specular: new THREE.Color('#3a2a22') });
     m.onBeforeCompile = (sh) => {
       sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
         {
@@ -71,25 +78,25 @@ function skinMat(color) {
     return m;
   });
 }
-const lipMat = (skin) => once(`lip${skin}`, () => new THREE.MeshPhongMaterial({ color: new THREE.Color(skin).lerp(new THREE.Color('#3d1616'), 0.38), shininess: 55, specular: new THREE.Color('#4a3030') }));
-const hairMat = (color, tex) => once(`hair${color}${tex}`, () => new THREE.MeshPhongMaterial({
+const lipMat = (skin) => once(`lip${skin}`, () => shiny({ color: new THREE.Color(skin).lerp(new THREE.Color('#3d1616'), 0.38), shininess: 55, specular: new THREE.Color('#4a3030') }));
+const hairMat = (color, tex) => once(`hair${color}${tex}`, () => shiny({
   color: new THREE.Color(color).lerp(new THREE.Color('#5a4a3e'), 0.16), map: tex === 'rows' ? rowTex() : coilTex(), shininess: tex === 'rows' ? 22 : 10, specular: new THREE.Color('#2a2a2a'),
 }));
 function fabricMat(pattern, color) {
-  if (pattern === 'plain') return once(`cloth${color}`, () => new THREE.MeshPhongMaterial({ color, map: weaveTex(), shininess: 5, specular: new THREE.Color('#151515') }));
-  return once(`cloth${pattern}${color}`, () => new THREE.MeshPhongMaterial({ map: fabricTexture(pattern, color), shininess: 5, specular: new THREE.Color('#151515') }));
+  if (pattern === 'plain') return once(`cloth${color}`, () => shiny({ color, map: weaveTex(), shininess: 5, specular: new THREE.Color('#151515') }));
+  return once(`cloth${pattern}${color}`, () => shiny({ map: fabricTexture(pattern, color), shininess: 5, specular: new THREE.Color('#151515') }));
 }
-const sclera = new THREE.MeshPhongMaterial({ color: '#f1ece4', shininess: 90 });
-const iris = new THREE.MeshPhongMaterial({ color: '#5a3418', shininess: 120, specular: new THREE.Color('#666') });
+const sclera = shiny({ color: '#f1ece4', shininess: 90 });
+const iris = shiny({ color: '#5a3418', shininess: 120, specular: new THREE.Color('#666') });
 const pupil = new THREE.MeshBasicMaterial({ color: '#050505' });
 const glint = new THREE.MeshBasicMaterial({ color: '#ffffff' });
 const mouthLine = new THREE.MeshBasicMaterial({ color: '#2a1210' });
 const SOLE = mat('#e7e5e4');
 const SOLE_DARK = mat('#57534e');
-const SNEAKER = new THREE.MeshPhongMaterial({ color: '#f8fafc', shininess: 30 });
-const LEATHER = new THREE.MeshPhongMaterial({ color: '#3b2416', shininess: 70, specular: new THREE.Color('#7a5a40') });
-const BELT = new THREE.MeshPhongMaterial({ color: '#1c1917', shininess: 60 });
-const BUCKLE = new THREE.MeshPhongMaterial({ color: '#d4b26a', shininess: 120, specular: new THREE.Color('#fff') });
+const SNEAKER = shiny({ color: '#f8fafc', shininess: 30 });
+const LEATHER = shiny({ color: '#3b2416', shininess: 70, specular: new THREE.Color('#7a5a40') });
+const BELT = shiny({ color: '#1c1917', shininess: 60 });
+const BUCKLE = shiny({ color: '#d4b26a', shininess: 120, specular: new THREE.Color('#fff') });
 const WHITE = mat('#f8fafc');
 // Parts only drawn up close (face, fingers, most braid strands, laces, buttons).
 const FINE = { fine: true };
@@ -218,7 +225,7 @@ function paintGeo(key, woman, density, lift) {
     return g;
   });
 }
-const paintMat = (color, max) => once(`paintm${color}${max}`, () => new THREE.MeshPhongMaterial({
+const paintMat = (color, max) => once(`paintm${color}${max}`, () => shiny({
   color: new THREE.Color(color).lerp(new THREE.Color('#3a2c24'), 0.12), map: coilTex(), vertexColors: true, transparent: true, opacity: max, depthWrite: false, shininess: 6,
 }));
 // Beard coverage: jaw, chin and cheeks; goatee: chin and around the mouth. Lips stay clear.
@@ -576,11 +583,10 @@ export function Avatar({ appearance, motion, scale = 1 }) {
             return (
               <group key={s} ref={ref} position={[s * sw / 2, 0.55, 0]}>
                 <mesh geometry={geo('sphere', woman ? 0.05 : 0.058, 16, 12)} material={sleeveMat} position={[-s * 0.012, -0.01, 0]} />
-                <mesh geometry={upperArmGeo(woman, build)} material={sleeveMat} scale={sleeves === 'long' ? [sleeveK, 1, sleeveK] : 1} />
+                <mesh geometry={upperArmGeo(woman, build)} material={sleeves === 'short' ? skin : sleeveMat} scale={sleeves === 'long' ? [sleeveK, 1, sleeveK] : 1} />
                 {sleeves === 'short' && (
                   <>
-                    <mesh geometry={geo('capsule', (woman ? 0.046 : 0.052) * BUILD[build].limb, 0.11, 6, 14)} material={skin} position={[0, -0.215, 0]} />
-                    <mesh geometry={geo('cyl', (woman ? 0.056 : 0.064) * BUILD[build].limb, (woman ? 0.057 : 0.065) * BUILD[build].limb, 0.035, 18, 1, false)} material={topMat} position={[0, -0.13, 0]} />
+                    <mesh geometry={sleeveGeo(woman, build)} material={topMat} />
                   </>
                 )}
                 <group ref={elbow} position={[0, -LIMB.upperArm, 0]}>
