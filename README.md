@@ -32,7 +32,7 @@ The game opens on your phone over the same Wi-Fi at `http://<your-computer-ip>:5
 Production:
 
 ```bash
-npm test             # rules of the daily games and the league, on a throwaway database
+npm test             # daily games, uploads, email and live connections, on throwaway databases
 npm run build
 JWT_SECRET=... npm start   # serves the API + built client on $PORT (default 8787)
 ```
