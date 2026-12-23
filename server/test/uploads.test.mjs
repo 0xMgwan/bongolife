@@ -1,26 +1,11 @@
 // Photo and voice uploads against a real server: good files are stored, bad ones get a clear error,
 // and the server is still standing afterwards.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import net from 'node:net';
-import path from 'node:path';
+import { startServer } from './server.mjs';
 
-if (!process.env.DATA_DIR) throw new Error('Set DATA_DIR to a temporary folder (npm test does this).');
-const port = await new Promise((ok) => { const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => ok(p)); }); });
-const base = `http://127.0.0.1:${port}/api`;
-const server = spawn(process.execPath, [path.join(import.meta.dirname, '../src/index.js')], {
-  env: { PATH: process.env.PATH, DATA_DIR: process.env.DATA_DIR, PORT: String(port), JWT_SECRET: 'test-only' }, stdio: ['ignore', 'ignore', 'inherit'],
-});
+const { port, base, server, join, stop } = await startServer();
 try {
-  for (let i = 0; ; i++) {
-    try { await fetch(`${base}/ads/slots`); break; } catch (e) { if (i > 80) throw e; await new Promise((r) => setTimeout(r, 100)); }
-  }
-  const join = async (username) => {
-    const r = await fetch(`${base}/auth/signup`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, name: username, agree: true, password: 'test-only-123' }) });
-    const d = await r.json();
-    assert(d.token, JSON.stringify(d));
-    return d.token;
-  };
   const a = await join('upl_a'), b = await join('upl_b');
   const send = async (url, token, field, bytes, fields = {}) => {
     const f = new FormData();
@@ -66,4 +51,4 @@ try {
   assert.equal((await send('/gist', b, 'photo', png)).status, 201);
   assert.equal(server.exitCode, null);
   console.log('ALL OK');
-} finally { server.kill(); }
+} finally { stop(); }
