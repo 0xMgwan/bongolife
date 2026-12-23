@@ -1442,6 +1442,8 @@ api.use((err, req, res, _next) => {
   const en = req.get('x-lang') === 'en';
   if (err instanceof GameError) return res.status(err.status).json({ error: en ? err.en : err.message, code: err.code });
   if (err instanceof multer.MulterError) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? (en ? 'Image must be under 1.5MB.' : 'Picha isizidi 1.5MB.') : err.message });
+  // The connection dropped half way, or the form was malformed: the sender's side, not ours.
+  if (/^(Unexpected end of (form|file)|Multipart: Boundary not found|Malformed (part header|content type)|Request aborted)/.test(err.message)) return res.status(400).json({ error: en ? 'The upload did not finish. Please try again.' : 'Upakiaji haukukamilika. Jaribu tena.' });
   if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
   console.error(err);
   res.status(500).json({ error: en ? 'Server error. Please try again.' : 'Kuna hitilafu kwenye server. Jaribu tena.' });
